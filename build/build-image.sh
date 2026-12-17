@@ -29,7 +29,12 @@ cd "$WORK"
 # ---------------------------------------------------------------- 1. M5 Store
 log "1/4 extracting applaunch from M5's CardputerZero image"
 if [ ! -f applaunch.deb ]; then
-    curl -fL --retry 3 -o m5.img.xz "$M5_IMAGE_URL"
+    # M5's server is far away and drops connections: resume until the whole file is here
+    for try in 1 2 3 4 5 6 7 8 9 10; do
+        curl -fL --retry 5 --retry-all-errors --retry-delay 5 -C - -o m5.img.xz "$M5_IMAGE_URL" && break
+        echo "download interrupted (try $try), resuming..."; sleep 10
+    done
+    xz -t m5.img.xz
     xz -d -T0 m5.img.xz
     loop=$(losetup -fP --show m5.img)
     mkdir -p m5root

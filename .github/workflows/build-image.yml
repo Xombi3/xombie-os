@@ -28,9 +28,17 @@ jobs:
 
       - name: Tools
         run: |
+          sudo mkdir -p /mnt/xombie-build && sudo chmod 777 /mnt/xombie-build
           sudo apt-get update -q
           sudo apt-get install -y -q mmdebstrap dpkg-repack debian-archive-keyring parted dosfstools \
             e2fsprogs xz-utils fdisk curl gnupg
+
+      - name: Cached M5 Store package
+        uses: actions/cache@v4
+        with:
+          path: /mnt/xombie-build/applaunch.deb
+          key: m5-applaunch-${{ hashFiles('build/build-image.sh') }}
+          restore-keys: m5-applaunch-
 
       - name: Version
         id: v
