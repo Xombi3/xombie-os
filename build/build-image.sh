@@ -59,7 +59,7 @@ ls keys
 curl -fsSL "$XOMBIE_REPO/xombie-archive-key.asc" | gpg --dearmor > xombie.gpg
 PKGS=$(grep -v '^\s*#' "$HERE/packages.txt" | tr -s ' \n' ',' | sed 's/^,//; s/,$//')
 rm -rf rootfs && mkdir rootfs
-mmdebstrap --architectures=arm64 --variant=minbase --keyring="$WORK/keys" \
+env -u SUDO_USER -u SUDO_UID -u SUDO_GID mmdebstrap --architectures=arm64 --variant=minbase --keyring="$WORK/keys" \
   --components="main contrib non-free non-free-firmware" \
   --include="$PKGS" \
   --aptopt='APT::Install-Recommends "false"' \
@@ -77,7 +77,10 @@ mmdebstrap --architectures=arm64 --variant=minbase --keyring="$WORK/keys" \
   --customize-hook='chroot "$1" systemctl disable ssh >/dev/null 2>&1 || true; chroot "$1" systemctl enable rpi-resize.service >/dev/null 2>&1 || true' \
   --customize-hook='rm -f "$1"/etc/ssh/ssh_host_*; chroot "$1" systemctl enable regenerate_ssh_host_keys.service >/dev/null 2>&1 || true' \
   --customize-hook=': > "$1/etc/machine-id"; rm -f "$1/var/lib/dbus/machine-id"' \
-  --customize-hook='chroot "$1" apt-get clean; rm -rf "$1/var/lib/apt/lists/"*' \
+  --customize-hook='for f in $(grep -rlw runner "$1/etc" 2>/dev/null); do echo "build user named in $f"; case "$f" in *getty*|*autologin*) rm -f "$f"; echo "  removed";; esac; done' \
+  --customize-hook='chroot "$1" chown -R xombie:xombie /home/xombie' \
+  --customize-hook='printf "[Unit]\nDescription=Refresh package lists (Store installs need them)\nWants=network-online.target\nAfter=network-online.target\n[Service]\nType=oneshot\nNice=19\nIOSchedulingClass=idle\nExecStart=/usr/bin/apt-get update -q\n" > "$1/etc/systemd/system/xombie-apt-refresh.service"; printf "[Unit]\nDescription=Refresh package lists daily\n[Timer]\nOnBootSec=4min\nOnUnitActiveSec=1d\nRandomizedDelaySec=10min\nPersistent=true\n[Install]\nWantedBy=timers.target\n" > "$1/etc/systemd/system/xombie-apt-refresh.timer"; chroot "$1" systemctl enable xombie-apt-refresh.timer' \
+  --customize-hook='chroot "$1" apt-get clean' \
   trixie rootfs \
   "deb http://deb.debian.org/debian trixie main contrib non-free non-free-firmware" \
   "deb http://deb.debian.org/debian trixie-updates main contrib non-free non-free-firmware" \
@@ -90,6 +93,9 @@ for f in boot/firmware/kernel8.img boot/firmware/config.txt boot/firmware/bcm271
     [ -e "rootfs/$f" ] || { echo "MISSING in image: $f"; exit 1; }
 done
 chroot rootfs dpkg-query -W xombie xombie-base xombie-hub applaunch
+echo "--- Store package helper commands:"; strings rootfs/usr/share/APPLaunch/bin/M5CardputerZero-AppStore | grep -E "apt-get|apt |dpkg |--package-|sudo" | sort -u | head -40 || true
+echo "--- apt lists kept: $(ls rootfs/var/lib/apt/lists | wc -l) files"
+grep -rlw runner rootfs/etc 2>/dev/null && echo "WARNING: runner still in /etc" || true
 
 # ---------------------------------------------------------------- 3. image
 log "3/4 writing the SD card image"
