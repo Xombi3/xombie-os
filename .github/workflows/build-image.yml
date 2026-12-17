@@ -1,0 +1,59 @@
+name: Build Xombie OS image
+
+# Builds the SD card image from Debian + the Raspberry Pi archive (see build/build-image.sh).
+#  - push to the "build" branch, or run it by hand (Actions > Build Xombie OS image > Run workflow):
+#    the image is attached to the run as an artifact.
+#  - push a tag like "image-v1.6": the image also goes to a DRAFT release; nothing is public
+#    until a person clicks Publish on GitHub.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version number for the image (e.g. 1.6)"
+        required: true
+        default: "dev"
+  push:
+    branches: [build]
+    tags: ["image-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q mmdebstrap dpkg-repack debian-archive-keyring parted dosfstools \
+            e2fsprogs xz-utils fdisk curl gnupg
+
+      - name: Version
+        id: v
+        run: |
+          v="${{ github.event.inputs.version }}"
+          case "$GITHUB_REF" in refs/tags/image-v*) v="${GITHUB_REF#refs/tags/image-v}";; esac
+          [ -n "$v" ] || v="dev-$(date +%Y%m%d-%H%M)"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Build image
+        run: sudo WORK=/mnt/xombie-build build/build-image.sh "${{ steps.v.outputs.version }}" "$PWD/out"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Xombie-OS-${{ steps.v.outputs.version }}
+          path: out/*
+          compression-level: 0
+
+      - name: Draft release
+        if: startsWith(github.ref, 'refs/tags/image-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          name: Xombie OS ${{ steps.v.outputs.version }} (image build)
+          files: out/*

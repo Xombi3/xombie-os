@@ -1,0 +1,28 @@
+# Xombie OS image package list (Debian 13 "trixie" + Raspberry Pi archive), one per line.
+# Derived from the packages the CardputerZero image installs by hand, minus Pi 5 kernels, developer
+# toolchains, cloud-init, VNC/remote desktop, printing, camera/factory tools and CardputerZero add-on
+# hardware apps. The M5 launcher + Store (applaunch) and the xombie packages are added separately.
+
+# --- base system
+adduser apt apt-utils base-files base-passwd bash bash-completion bsdutils ca-certificates coreutils
+cpio cron curl dash debconf debian-archive-keyring debianutils diffutils dosfstools dpkg e2fsprogs
+fdisk file findutils grep gzip hostname init initramfs-tools iproute2 iputils-ping kmod less locales
+login logrotate mount nano ncurses-base ncurses-bin netbase parted passwd procps psmisc sed sudo
+systemd systemd-sysv systemd-timesyncd tar tzdata udev util-linux usr-is-merged xz-utils zip unzip
+console-setup keyboard-configuration htop ncdu rsync fastfetch vim-tiny man-db
+
+# --- Raspberry Pi Zero 2 W: kernel, firmware, Pi tools
+raspberrypi-archive-keyring raspi-firmware linux-image-rpi-v8 raspberrypi-sys-mods raspberrypi-net-mods
+raspi-config raspi-utils rpi-swap rpi-loop-utils rpi-keyboard-config userconf-pi
+firmware-brcm80211 bluez bluez-firmware wireless-tools wpasupplicant network-manager iw rfkill
+ssh libpam-chksshpwd usbutils usb-modeswitch v4l-utils gpiod python3-gpiozero python3-libgpiod
+python3-rpi-lgpio python3-smbus2 python3-spidev kms++-utils device-tree-compiler
+
+# --- desktop session the Hub runs in (Wayland: labwc), audio, browser, files, terminal
+rpd-wayland-core rpd-theme rpd-utilities rpd-applications lightdm swaybg lxterminal
+pulseaudio-utils rtkit udisks2 xdg-user-dirs fonts-noto-cjk
+chromium pcmanfm lxsession kanshi wlr-randr wireplumber pipewire-pulse
+
+# --- what Xombie and the Cardputer apps need
+python3 python3-gi python3-gi-cairo python3-cairo gir1.2-gtk-3.0 python-is-python3 python3-venv
+lua5.1 luajit openssl git pkg-config
