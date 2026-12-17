@@ -14,7 +14,7 @@
 #
 #   xombie-rise            the full screen app (Hub > Settings > Rise)
 #   xombie-rise --check    print the newer version if there is one (used by the Hub)
-import hashlib, json, os, re, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+import hashlib, json, os, random, re, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 
 CONF = "/etc/xombie/rise.conf"
 RELEASE_FILE = "/etc/xombie-release"
@@ -173,6 +173,8 @@ class Rise(Gtk.Window):
         self.release = None
         self.progress = 0.0
         self.phase = 0.0
+        self.load_scene()
+        self.hand_set = set(self.hand_cells)
         mon = Gdk.Display.get_default().get_monitor(0)
         geo = mon.get_geometry() if mon else None
         if geo:                                   # whole screen even before fullscreen kicks in
@@ -311,11 +313,6 @@ class Rise(Gtk.Window):
         subprocess.call(["sudo", "-n", "systemctl", "reboot"])
 
     # -------------------------------------------------------------- draw
-    def tick(self):
-        self.phase += 0.06
-        self.area.queue_draw()
-        return True
-
     @staticmethod
     def font(cr, face, size, bold=False):
         cr.select_font_face(face, cairo.FONT_SLANT_NORMAL,
@@ -342,113 +339,202 @@ class Rise(Gtk.Window):
             lines.append(line)
         return lines
 
+    # ------------------------------------------------------------ graveyard
+    # The scene is the boot animation's own: the ASCII graveyard (art.txt/art.col) and the
+    # hand clawing out of the grave (24 frames in hand.txt/hand.col), drawn as glowing glyphs
+    # on a 60 x 36 grid of 12 x 20 cells. The hand climbs with the update; scrambled glyphs
+    # flicker where it moves, and the dead twitch in red now and then.
+    COLORS = {"w": (0.92, 0.92, 0.92), "r": (0.92, 0.2, 0.2), "g": (0.62, 1.0, 0.35), "d": (0.47, 0.51, 0.51),
+              "k": (0.15, 0.47, 0.41), "t": (0.2, 0.41, 0.41), "f": (0.41, 0.53, 0.56), "s": (0.73, 0.78, 0.8),
+              "z": (0.67, 0.84, 0.59), "n": (0.59, 0.42, 0.26)}
+    JUNK = "#$%&*+=?@ABCDEFGHJKLMNPRSTUVWXYZ0123456789<>[]{}/\\|"
+    CW, CH, COLS, ROWS, SCENE_ROWS = 12, 20, 60, 36, 29
+
+    def load_scene(self):
+        base = "/usr/share/xombie/boot"
+
+        def grid(lines):
+            return [(l + " " * self.COLS)[:self.COLS] for l in (lines + [""] * self.ROWS)[:self.ROWS]]
+        try:
+            self.art = grid(open(f"{base}/art.txt").read().split("\n"))
+            self.art_col = grid(open(f"{base}/art.col").read().split("\n"))
+            ht = open(f"{base}/hand.txt").read().split("\n")
+            hc = open(f"{base}/hand.col").read().split("\n")
+            n = int(ht[0].split()[1])
+            self.hands = [(grid(ht[1 + k * self.ROWS:1 + (k + 1) * self.ROWS]),
+                           grid(hc[1 + k * self.ROWS:1 + (k + 1) * self.ROWS])) for k in range(n)]
+        except (OSError, ValueError, IndexError) as e:
+            log(f"no boot art: {e!r}")
+            self.art = self.art_col = [" " * self.COLS] * self.ROWS
+            self.hands = []
+        self.hand_cells = sorted({(r, q) for t, _c in self.hands for r in range(self.SCENE_ROWS)
+                                  for q in range(self.COLS) if t[r][q] != " "})
+        self.scene_cells = [(r, q) for r in range(self.SCENE_ROWS) for q in range(self.COLS)
+                            if self.art[r][q] != " "]
+        self.bg = None
+        self.frame_surfaces = {}
+        self.hf, self.hf_shown = 0, 0
+        self.flick = {}            # cell -> frames left showing a scrambled glyph
+        self.twitch = []
+
+    def glyph(self, cr, r, q, ch, colr, alpha=1.0):
+        if ch == " ":
+            return
+        cr.set_source_rgba(*self.COLORS.get(colr, self.COLORS["w"]), alpha)
+        cr.move_to(q * self.CW + 0.5, r * self.CH + 15.5)
+        cr.show_text(ch)
+
+    def glyph_font(self, cr):
+        cr.select_font_face("DejaVu Sans Mono", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(17)
+
+    def background(self):
+        """The graveyard without the hand, drawn once."""
+        if self.bg is None:
+            self.bg = cairo.ImageSurface(cairo.FORMAT_RGB24, 720, self.SCENE_ROWS * self.CH)
+            c = cairo.Context(self.bg)
+            c.set_source_rgb(0.012, 0.03, 0.035)
+            c.paint()
+            self.glyph_font(c)
+            for r, q in self.scene_cells:
+                if self.hands and (r, q) in self.hand_set:
+                    continue
+                self.glyph(c, r, q, self.art[r][q], self.art_col[r][q])
+        return self.bg
+
+    def hand_surface(self, f):
+        """Hand frame f (with the graveyard showing through around it), cached."""
+        if f not in self.frame_surfaces:
+            surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 720, self.SCENE_ROWS * self.CH)
+            c = cairo.Context(surf)
+            self.glyph_font(c)
+            t, col = self.hands[f]
+            for r, q in self.hand_cells:
+                ch, cc = t[r][q], col[r][q]
+                c.set_source_rgb(0.012, 0.03, 0.035)
+                c.rectangle(q * self.CW, r * self.CH, self.CW, self.CH)
+                c.fill()
+                if ch != " " and cc != "x":
+                    self.glyph(c, r, q, ch, cc)
+                elif ch == " ":
+                    self.glyph(c, r, q, self.art[r][q], self.art_col[r][q])
+            self.frame_surfaces[f] = surf
+        return self.frame_surfaces[f]
+
+    def target_frame(self):
+        n = len(self.hands)
+        if not n:
+            return 0
+        top = n - 1
+        wob = int(self.phase * 2) % 2
+        return {"checking": 4 + wob, "uptodate": top - (1 if int(self.phase / 3) % 9 == 0 else 0),
+                "available": max(0, top // 2 + wob), "error": 2,
+                "downloading": int(round(3 + (top - 3) * self.progress)),
+                "rising": top}.get(self.state, 3)
+
+    def tick(self):
+        self.phase += 0.06
+        if self.hands:
+            want = self.target_frame()
+            if want != self.hf:                       # one step at a time, like the boot animation
+                old = self.hands[self.hf][0]
+                self.hf += 1 if want > self.hf else -1
+                new = self.hands[self.hf][0]
+                for r, q in self.hand_cells:
+                    if new[r][q] != " " and old[r][q] == " ":
+                        self.flick[(r, q)] = 2
+            self.flick = {k: v - 1 for k, v in self.flick.items() if v > 1}
+            red = self.state in ("error", "rising")
+            if random.random() < (0.5 if red else 0.22) and self.scene_cells:
+                self.twitch = random.sample(self.scene_cells, random.randint(1, 5 if red else 3))
+            else:
+                self.twitch = []
+        self.area.queue_draw()
+        return True
+
     def draw(self, widget, cr):
         w, h = widget.get_allocated_width(), widget.get_allocated_height()
         s = min(w, h) / 720.0
+        cr.set_source_rgb(0.012, 0.03, 0.035)
+        cr.paint()
         cr.translate((w - 720 * s) / 2, (h - 720 * s) / 2)
         cr.scale(s, s)
-        g = cairo.LinearGradient(0, 0, 0, 720)
-        g.add_color_stop_rgb(0, 0.02, 0.10, 0.11)
-        g.add_color_stop_rgb(1, 0.01, 0.03, 0.04)
-        cr.set_source(g)
+
+        cr.set_source_surface(self.background(), 0, 0)
         cr.paint()
+        if self.hands:
+            cr.set_source_surface(self.hand_surface(self.hf), 0, 0)
+            cr.paint()
+        self.glyph_font(cr)
+        for (r, q) in self.flick:                      # the hand flickers in as scrambled glyphs
+            cr.set_source_rgb(0.012, 0.03, 0.035)
+            cr.rectangle(q * self.CW, r * self.CH, self.CW, self.CH)
+            cr.fill()
+            self.glyph(cr, r, q, random.choice(self.JUNK), random.choice("gz"))
+        for (r, q) in self.twitch:                     # the dead twitch
+            cr.set_source_rgb(0.012, 0.03, 0.035)
+            cr.rectangle(q * self.CW, r * self.CH, self.CW, self.CH)
+            cr.fill()
+            self.glyph(cr, r, q, random.choice(self.JUNK), "r")
 
-        # a hand rising out of the grave; it climbs with the download
-        rise = {"checking": 0.15, "uptodate": 0.35, "available": 0.45, "error": 0.1,
-                "downloading": 0.45 + 0.45 * self.progress, "rising": 1.0}.get(self.state, 0.3)
-        self.draw_grave(cr, 360, 330, rise)
+        # title, top right over the sky
+        cr.set_source_rgb(*self.COLORS["g"])
+        self.font(cr, "Creepster", 58)
+        e = cr.text_extents("RISE")
+        cr.move_to(700 - e.width - e.x_bearing, 62)
+        cr.show_text("RISE")
+        cr.set_source_rgb(*self.COLORS["f"])
+        self.font(cr, "DejaVu Sans Mono", 14, True)
+        t = f"installed: xombie {current_version()}"
+        e = cr.text_extents(t)
+        cr.move_to(700 - e.width - e.x_bearing, 86)
+        cr.show_text(t)
 
-        cr.set_source_rgb(*GLOW)
-        self.font(cr, "Creepster", 64)
-        self.center(cr, "RISE", 360, 84)
-        cr.set_source_rgb(*DIM)
-        self.font(cr, "DejaVu Sans", 16)
-        self.center(cr, f"Installed: Xombie {current_version()}", 360, 112)
-
-        color = {"error": BAD, "available": WARN, "rising": GLOW}.get(self.state, TEXT)
-        cr.set_source_rgb(*color)
-        self.font(cr, "Metamorphous", 26)
-        dots = "." * (int(self.phase * 3) % 4) if self.state in ("checking", "downloading") else ""
-        y = 448
-        for line in self.wrap(cr, self.message + dots, 640):
-            self.center(cr, line, 360, y)
-            y += 34
-
+        # console under the graveyard
+        y0 = self.SCENE_ROWS * self.CH
+        cr.set_source_rgb(0.006, 0.02, 0.022)
+        cr.rectangle(0, y0, 720, 720 - y0)
+        cr.fill()
+        cr.set_source_rgba(*self.COLORS["g"], 0.35)
+        cr.rectangle(0, y0, 720, 1)
+        cr.fill()
+        color = {"error": "r", "available": "g", "rising": "g", "uptodate": "z"}.get(self.state, "w")
+        self.font(cr, "DejaVu Sans Mono", 18, True)
+        cursor = "█" if int(self.phase * 4) % 2 else " "
+        lines = self.wrap(cr, "> " + self.message, 680)
+        y = y0 + 30
+        for k, line in enumerate(lines[:2]):
+            cr.set_source_rgb(*self.COLORS[color])
+            cr.move_to(20, y)
+            cr.show_text(line + (cursor if k == len(lines[:2]) - 1 else ""))
+            y += 26
         if self.state == "downloading":
-            cr.set_source_rgba(1, 1, 1, 0.08)
-            cr.rectangle(110, y, 500, 18)
-            cr.fill()
-            cr.set_source_rgb(*GLOW)
-            cr.rectangle(110, y, 500 * self.progress, 18)
-            cr.fill()
-            y += 40
-        if self.state == "available" and self.release and self.release[1]:
-            cr.set_source_rgb(*DIM)
-            self.font(cr, "DejaVu Sans", 15)
-            for line in self.wrap(cr, self.release[1], 620)[:6]:
-                cr.move_to(50, y)
-                cr.show_text(line)
-                y += 21
+            cells = 40
+            done = int(cells * self.progress)
+            bar = "[" + "#" * done + "".join(random.choice("%$@&") if i == done else "." for i in range(done, cells)) + "]"
+            cr.set_source_rgb(*self.COLORS["g"])
+            cr.move_to(20, y + 4)
+            cr.show_text(f"{bar} {int(self.progress * 100):3d}%")
+        elif self.state == "available" and self.release and self.release[1]:
+            cr.set_source_rgb(*self.COLORS["f"])
+            self.font(cr, "DejaVu Sans Mono", 13)
+            notes = [l.strip("-*# ").replace("**", "") for l in self.release[1].splitlines() if l.strip().startswith(("-", "*"))]
+            for line in notes[:2]:
+                cr.move_to(20, y)
+                cr.show_text("  " + (line if len(line) < 78 else line[:75] + "..."))
+                y += 18
 
-        cr.set_source_rgb(*DIM)
-        self.font(cr, "DejaVu Sans", 16)
-        hint = {"available": "Enter / Call = install now      Q / Back = not now",
+        hint = {"available": "Enter / Call = rise now      Q / Back = not now",
                 "error": "Enter = try again      Q / Back = home",
                 "uptodate": "Enter = check again      Q / Back = home",
-                "downloading": "Downloading... please wait",
-                "rising": "Restarting..."}.get(self.state, "Q / Back = home")
-        self.center(cr, hint, 360, 704)
+                "downloading": "do not switch off",
+                "rising": "restarting..."}.get(self.state, "Q / Back = home")
+        cr.set_source_rgb(*self.COLORS["d"])
+        self.font(cr, "DejaVu Sans Mono", 13, True)
+        e = cr.text_extents(hint)
+        cr.move_to(360 - e.width / 2 - e.x_bearing, 708)
+        cr.show_text(hint)
         return False
-
-    def draw_grave(self, cr, cx, ground, rise):
-        # mound
-        cr.set_source_rgb(0.06, 0.13, 0.12)
-        cr.new_path()
-        cr.move_to(cx - 220, ground + 70)
-        cr.curve_to(cx - 150, ground - 10, cx + 150, ground - 10, cx + 220, ground + 70)
-        cr.close_path()
-        cr.fill()
-        # tombstone
-        cr.set_source_rgb(0.18, 0.26, 0.26)
-        cr.new_path()
-        cr.move_to(cx + 70, ground + 10)
-        cr.line_to(cx + 70, ground - 120)
-        cr.arc(cx + 125, ground - 120, 55, 3.14159, 0)
-        cr.line_to(cx + 180, ground + 10)
-        cr.close_path()
-        cr.fill()
-        cr.set_source_rgb(0.08, 0.14, 0.14)
-        self.font(cr, "Metamorphous", 24)
-        self.center(cr, "R.I.P.", cx + 125, ground - 110)
-        self.font(cr, "Metamorphous", 15)
-        self.center(cr, "old", cx + 125, ground - 80)
-        self.center(cr, "version", cx + 125, ground - 62)
-        # hand, clipped by the ground line
-        cr.save()
-        cr.rectangle(0, 0, 720, ground + 25)
-        cr.clip()
-        wob = __import__("math").sin(self.phase * 2) * 3
-        top = ground + 25 - 190 * rise
-        cr.translate(cx - 70 + wob, top)
-        cr.set_source_rgb(0.55, 0.9, 0.35)
-        cr.new_path()
-        cr.rectangle(-22, 70, 44, 200)                    # arm
-        cr.fill()
-        cr.new_path()
-        cr.arc(0, 60, 34, 0, 6.2832)                       # palm
-        cr.fill()
-        cr.set_line_cap(cairo.LINE_CAP_ROUND)
-        cr.set_line_width(14)
-        for fx, fy in ((-26, -2), (-9, -14), (9, -14), (26, -4)):
-            cr.new_path()
-            cr.move_to(fx * 0.8, 40)
-            cr.line_to(fx, fy + 4 * __import__("math").sin(self.phase * 3 + fx))
-            cr.stroke()
-        cr.new_path()
-        cr.move_to(-28, 70)
-        cr.line_to(-52, 40)
-        cr.stroke()
-        cr.restore()
 
     # -------------------------------------------------------------- keys
     def on_key(self, _w, ev):
