@@ -102,7 +102,7 @@
           var more = first(bold[2]);
           if ((out + " " + more).length <= 140) out += " " + more;
         }
-        if (out.length > 100) out = out.slice(0, 100).replace(/\s+\S*$/, "") + "...";
+        if (out.length > 140) out = out.slice(0, 140).replace(/\s+\S*$/, "") + "...";
         return out;
       });
     if (!lines.length) return;
