@@ -33,12 +33,23 @@ jobs:
           sudo apt-get install -y -q mmdebstrap dpkg-repack debian-archive-keyring parted dosfstools \
             e2fsprogs xz-utils fdisk curl gnupg
 
+      - name: Newest official CardputerZero image (source of the M5 Store)
+        id: m5
+        run: |
+          url=$(curl -fsSL https://cardputer-zero-repo.oss-cn-shenzhen.aliyuncs.com/os-list.json | python3 -c '
+          import json, sys
+          items = [i for i in json.load(sys.stdin)["os_list"] if "url" in i and "cardputerzero-trixie" in i["url"]]
+          items.sort(key=lambda i: i.get("release_date", ""), reverse=True)
+          print(items[0]["url"])')
+          echo "M5 image: $url"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "key=m5-applaunch-$(basename "$url")" >> "$GITHUB_OUTPUT"
+
       - name: Cached M5 Store package
         uses: actions/cache@v4
         with:
           path: /mnt/xombie-build/applaunch.deb
-          key: m5-applaunch-${{ hashFiles('build/build-image.sh') }}
-          restore-keys: m5-applaunch-
+          key: ${{ steps.m5.outputs.key }}
 
       - name: Version
         id: v
@@ -49,7 +60,7 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
       - name: Build image
-        run: sudo WORK=/mnt/xombie-build build/build-image.sh "${{ steps.v.outputs.version }}" "$PWD/out"
+        run: sudo WORK=/mnt/xombie-build M5_IMAGE_URL="${{ steps.m5.outputs.url }}" build/build-image.sh "${{ steps.v.outputs.version }}" "$PWD/out"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
