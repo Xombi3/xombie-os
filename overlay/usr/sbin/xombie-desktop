@@ -73,6 +73,19 @@ case "${1:-}" in
         fi
         chown -R "$user:$user" "$h/.config" 2>/dev/null
     fi
+    # Xombie as packages: a fresh 1.5+ card, or a device updated from 1.4 by file, carries the Xombie
+    # .debs in /var/cache/xombie/debs. Register them with dpkg once, so apt (and Rise) can upgrade them.
+    debs=/var/cache/xombie/debs
+    if ls "$debs"/*.deb >/dev/null 2>&1 && ! dpkg-query -W -f '${Status}' xombie 2>/dev/null | grep -q "install ok installed"; then
+        echo "== $(date) installing Xombie packages from $debs" >> /var/log/xombie-repair.log
+        if DEBIAN_FRONTEND=noninteractive dpkg -i --force-confold "$debs"/*.deb >> /var/log/xombie-repair.log 2>&1; then
+            echo "Xombie packages installed" >> /var/log/xombie-repair.log
+            mkdir -p /boot/firmware/xombie-logs; cp /var/log/xombie-repair.log /boot/firmware/xombie-logs/packages.txt 2>/dev/null
+        else
+            echo "dpkg failed; will try again next boot" >> /var/log/xombie-repair.log
+            mkdir -p /boot/firmware/xombie-logs; cp /var/log/xombie-repair.log /boot/firmware/xombie-logs/packages-FAILED.txt 2>/dev/null
+        fi
+    fi
     # trimming services is slow (systemctl per unit): do it once per Xombie version, plus the
     # cloud-init switch-off, which can only happen after the first boot has finished
     stamp="/var/lib/xombie/trimmed-$(cat /etc/xombie-release 2>/dev/null)"
