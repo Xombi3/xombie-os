@@ -77,6 +77,7 @@ jobs:
           v="${{ steps.v.outputs.version }}"
           # devices older than 1.5 update with a tarball; the 1.5 one moves them onto packages,
           # after which Rise pulls the newest version from the apt repo
+          sudo chown -R "$(id -u):$(id -g)" out
           gh release download v1.5 -R "$GITHUB_REPOSITORY" -p 'xombie-update-1.5.tar.gz' -D out
           ( cd out && sha256sum xombie-update-1.5.tar.gz >> "SHA256SUMS-image-$v.txt" && mv "SHA256SUMS-image-$v.txt" "SHA256SUMS-$v.txt" )
           cp build/release-notes.md out-notes.md
