@@ -1,0 +1,20 @@
+Architectures: arm64
+Codename: graveyard
+Components: main
+Date: Thu, 17 Dec 2026 19:22:05 +0000
+Description: Xombie OS packages for the HackberryPi Zero
+Label: Xombie OS
+Origin: Xombie OS
+Suite: stable
+MD5Sum:
+ 2c53f1b5b784f2e19372b41294dcca0e             3169 main/binary-arm64/Packages
+ 8cd717f7257b891152a5fee1f175d0bf             1487 main/binary-arm64/Packages.gz
+SHA1:
+ ca2622d3236b42d55746900cdc8c7bb24293a16d             3169 main/binary-arm64/Packages
+ 28b469cf14bcbaff1d96f84d746c34e5947c68ee             1487 main/binary-arm64/Packages.gz
+SHA256:
+ 0c221cc8363946aa4b281b6550c58118330bfba0b88721c702ebbd0c1b7e52c6             3169 main/binary-arm64/Packages
+ 7da801d86c076d51855eb1f3d77d485587683989c4239fde1c6807f60fc6e19e             1487 main/binary-arm64/Packages.gz
+SHA512:
+ 2ce0fa57bf94a6e54384f01e95a894e948c101402348fe58637ffd3eca60816122ad4da67d4fa3bd2f0a01c7468e6201c72bdd0c750e03321497463301b567d1             3169 main/binary-arm64/Packages
+ 24484049fa4614659153b6153200f716ed56a60cb4b2c1160a0546056d5c5cf2fc744d7e51ffb6daa5d3b383d7ecb9f6d897ad8f8d5b4004aff0fefc0346a990             1487 main/binary-arm64/Packages.gz
