@@ -59,7 +59,7 @@ ls keys
 curl -fsSL "$XOMBIE_REPO/xombie-archive-key.asc" | gpg --dearmor > xombie.gpg
 PKGS=$(grep -v '^\s*#' "$HERE/packages.txt" | tr -s ' \n' ',' | sed 's/^,//; s/,$//')
 rm -rf rootfs && mkdir rootfs
-env -u SUDO_USER -u SUDO_UID -u SUDO_GID mmdebstrap --architectures=arm64 --variant=minbase --keyring="$WORK/keys" \
+env -u SUDO_USER -u SUDO_UID -u SUDO_GID mmdebstrap --skip=cleanup/apt/lists --architectures=arm64 --variant=minbase --keyring="$WORK/keys" \
   --components="main contrib non-free non-free-firmware" \
   --include="$PKGS" \
   --aptopt='APT::Install-Recommends "false"' \
@@ -93,9 +93,9 @@ for f in boot/firmware/kernel8.img boot/firmware/config.txt boot/firmware/bcm271
     [ -e "rootfs/$f" ] || { echo "MISSING in image: $f"; exit 1; }
 done
 chroot rootfs dpkg-query -W xombie xombie-base xombie-hub applaunch
-echo "--- Store package helper commands:"; strings rootfs/usr/share/APPLaunch/bin/M5CardputerZero-AppStore | grep -E "apt-get|apt |dpkg |--package-|sudo" | sort -u | head -40 || true
+echo "--- Store package helper commands:"; strings rootfs/usr/share/APPLaunch/bin/M5CardputerZero-AppStore | grep -E "apt-get|apt |dpkg |--package-|sudo" | sort -u 2>/dev/null | head -60 || true
 echo "--- apt lists kept: $(ls rootfs/var/lib/apt/lists | wc -l) files"
-grep -rlw runner rootfs/etc 2>/dev/null && echo "WARNING: runner still in /etc" || true
+echo "--- build user named in:"; grep -rlw --exclude-dir=doc --exclude-dir=man --exclude-dir=locale runner rootfs/etc rootfs/usr/lib/systemd rootfs/var/lib rootfs/usr/lib/raspberrypi-sys-mods 2>/dev/null | grep -v "/var/lib/apt/lists" | head -20 || true
 
 # ---------------------------------------------------------------- 3. image
 log "3/4 writing the SD card image"
