@@ -65,6 +65,7 @@ env -u SUDO_USER -u SUDO_UID -u SUDO_GID mmdebstrap --skip=cleanup/apt/lists --a
   --aptopt='APT::Install-Recommends "false"' \
   --setup-hook='mkdir -p "$1/usr/share/keyrings" "$1/boot/firmware"' \
   --customize-hook="cp $WORK/applaunch.deb \"\$1/tmp/applaunch.deb\"" \
+  --customize-hook='for g in gpio i2c spi; do chroot "$1" groupadd -f -r $g; done' \
   --customize-hook='chroot "$1" sh -c "useradd -m -s /bin/bash -G sudo,adm,audio,video,input,render,netdev,plugdev,bluetooth,gpio,i2c,spi,dialout xombie 2>/dev/null || useradd -m -s /bin/bash -G sudo,adm,audio,video,input,render,netdev,plugdev xombie; echo xombie:xombie | chpasswd"' \
   --customize-hook='chroot "$1" sh -c "DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/applaunch.deb && rm /tmp/applaunch.deb"' \
   --customize-hook="mkdir -p \"\$1/etc/apt/sources.list.d\" && cp $WORK/xombie.gpg \"\$1/usr/share/keyrings/xombie-archive-keyring.gpg\"" \
@@ -78,6 +79,8 @@ env -u SUDO_USER -u SUDO_UID -u SUDO_GID mmdebstrap --skip=cleanup/apt/lists --a
   --customize-hook='rm -f "$1"/etc/ssh/ssh_host_*; chroot "$1" systemctl enable regenerate_ssh_host_keys.service >/dev/null 2>&1 || true' \
   --customize-hook=': > "$1/etc/machine-id"; rm -f "$1/var/lib/dbus/machine-id"' \
   --customize-hook='for f in $(grep -rlw runner "$1/etc" 2>/dev/null); do echo "build user named in $f"; case "$f" in *getty*|*autologin*) rm -f "$f"; echo "  removed";; esac; done' \
+  --customize-hook="install -D -m755 $HERE/files/xombie-grow-root \"\$1/usr/local/sbin/xombie-grow-root\"; install -m644 $HERE/files/xombie-grow-root.service \"\$1/etc/systemd/system/\"" \
+  --customize-hook='chroot "$1" systemctl enable xombie-grow-root.service' \
   --customize-hook='chroot "$1" chown -R xombie:xombie /home/xombie' \
   --customize-hook='printf "[Unit]\nDescription=Refresh package lists (Store installs need them)\nWants=network-online.target\nAfter=network-online.target\n[Service]\nType=oneshot\nNice=19\nIOSchedulingClass=idle\nExecStart=/usr/bin/apt-get update -q\n" > "$1/etc/systemd/system/xombie-apt-refresh.service"; printf "[Unit]\nDescription=Refresh package lists daily\n[Timer]\nOnBootSec=4min\nOnUnitActiveSec=1d\nRandomizedDelaySec=10min\nPersistent=true\n[Install]\nWantedBy=timers.target\n" > "$1/etc/systemd/system/xombie-apt-refresh.timer"; chroot "$1" systemctl enable xombie-apt-refresh.timer' \
   --customize-hook='chroot "$1" apt-get clean' \

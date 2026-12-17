@@ -7,7 +7,7 @@
 adduser apt apt-utils base-files base-passwd bash bash-completion bsdutils ca-certificates coreutils
 cpio cron curl dash debconf debian-archive-keyring debianutils diffutils dosfstools dpkg e2fsprogs
 fdisk file findutils grep gzip hostname init initramfs-tools iproute2 iputils-ping kmod less locales
-login logrotate mount nano ncurses-base ncurses-bin netbase parted passwd procps psmisc sed sudo
+login logrotate mount nano ncurses-base ncurses-bin netbase parted cloud-guest-utils fdisk passwd procps psmisc sed sudo
 systemd systemd-sysv systemd-timesyncd tar tzdata udev util-linux usr-is-merged xz-utils zip unzip
 console-setup keyboard-configuration htop ncdu rsync fastfetch vim-tiny man-db
 

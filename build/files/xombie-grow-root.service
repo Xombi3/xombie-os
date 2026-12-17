@@ -1,0 +1,14 @@
+[Unit]
+Description=Grow the root file system to fill the SD card (first boot)
+DefaultDependencies=no
+After=local-fs.target
+Before=sysinit.target
+ConditionPathExists=!/var/lib/xombie/root-grown
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/xombie-grow-root
+StandardOutput=journal+console
+
+[Install]
+WantedBy=sysinit.target

@@ -1,0 +1,11 @@
+#!/bin/sh
+# First boot: grow the root partition and file system to fill the SD card.
+set -e
+part=$(findmnt -n -o SOURCE /)                 # e.g. /dev/mmcblk0p2
+disk=/dev/$(lsblk -n -o PKNAME "$part" | head -1)
+num=$(cat /sys/class/block/$(basename "$part")/partition)
+echo "growing $part (partition $num of $disk)"
+growpart "$disk" "$num" || true                # exits 1 when it is already full size
+resize2fs "$part"
+mkdir -p /var/lib/xombie && touch /var/lib/xombie/root-grown
+df -h /
