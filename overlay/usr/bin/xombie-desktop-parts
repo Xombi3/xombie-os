@@ -1,0 +1,17 @@
+#!/bin/sh
+# Xombie OS session pieces. The Hub is the whole desktop: no file-manager desktop and no
+# taskbar run behind it (that saves memory and ends the desktop flashing through).
+# Behind the Hub there is only a plain graveyard-black background.
+# "Classic desktop" (Hub > Settings) brings back the Raspberry Pi desktop and panel.
+CLASSIC="$HOME/.config/xombie/classic-desktop"
+/usr/bin/swaybg -c '#03100f' >/dev/null 2>&1 &
+i=0
+while [ ! -e "$XDG_RUNTIME_DIR/xombie-hub-ready" ] && [ "$i" -lt 30 ]; do sleep 1; i=$((i + 1)); done
+if [ -e "$CLASSIC" ]; then
+    sleep 2
+    /usr/bin/lwrespawn /usr/bin/pcmanfm-pi &
+    /usr/bin/lwrespawn /usr/bin/wf-panel-pi &
+    ( sleep 4; [ -e "$XDG_RUNTIME_DIR/xombie-hub-ready" ] && /usr/bin/xombie-hub ) &
+fi
+# polkit agent, keyring and friends (the ones Xombie doesn't need are hidden per user)
+/usr/bin/lxsession-xdg-autostart

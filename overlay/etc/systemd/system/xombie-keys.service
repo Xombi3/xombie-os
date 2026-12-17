@@ -1,0 +1,11 @@
+[Unit]
+Description=Xombie Keys: HackberryPi keyboard + trackpad as one launcher keyboard
+DefaultDependencies=no
+After=systemd-udevd.service systemd-modules-load.service
+PartOf=xombie-compositor.service
+Before=LaunchWizard.service
+
+[Service]
+ExecStart=/usr/sbin/xombie-keys
+Restart=always
+RestartSec=1

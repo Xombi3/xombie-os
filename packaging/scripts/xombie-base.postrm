@@ -1,0 +1,12 @@
+#!/bin/sh
+# Give the diverted files back to their own packages when xombie-base is removed.
+set -e
+if [ "$1" = remove ] || [ "$1" = abort-install ] || [ "$1" = disappear ]; then
+    for f in /etc/issue /etc/issue.net /etc/os-release \
+             /etc/xdg/labwc/autostart /etc/xdg/labwc/environment /etc/xdg/labwc/rc.xml \
+             /etc/xdg/pcmanfm/default/desktop-items-0.conf /etc/xdg/pcmanfm/default/desktop-items-1.conf \
+             /etc/xdg/wf-panel-pi/wf-panel-pi.ini; do
+        dpkg-divert --package xombie-base --remove --rename --divert "$f.distrib" "$f" >/dev/null 2>&1 || true
+    done
+fi
+exit 0

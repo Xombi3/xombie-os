@@ -1,0 +1,13 @@
+PRETTY_NAME="Xombie OS 1.5 (Graveyard)"
+NAME="Xombie OS"
+VERSION_ID="1.5"
+VERSION="1.5 (Graveyard)"
+VERSION_CODENAME=trixie
+VARIANT="Xombie OS"
+VARIANT_ID=xombie
+ID=debian
+DEBIAN_CODENAME=trixie
+HOME_URL="https://xombie-os.pages.dev/"
+SUPPORT_URL="https://github.com/Xombi3/xombie-os"
+BUG_REPORT_URL="https://github.com/Xombi3/xombie-os/issues"
+LOGO=xombie

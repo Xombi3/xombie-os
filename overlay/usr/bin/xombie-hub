@@ -1,0 +1,1184 @@
+#!/usr/bin/env python3
+"""Xombie Hub: the home screen and shell of Xombie OS.
+
+One simple rule everywhere:  W A S D = move,  Enter / Call / E = open,  Q / Back = back.
+The menu key brings the Hub back from anywhere (labwc keybind runs xombie-hub).
+
+Sized for the HackberryPi panel at its default 1.5x scale (480x480 logical pixels);
+every page scrolls to keep the selected item on screen at any text size.
+"""
+import glob
+import os, re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango  # noqa: E402
+
+APP_ID = "os.xombie.Hub"
+ICONS = "/usr/share/xombie/icons"
+THEME_FILE = "/var/lib/xombie/theme"
+SCALE_FILE = "/var/lib/xombie/scale"
+APPLAUNCH_APPS = "/usr/share/APPLaunch/applications"
+HELPER = ["sudo", "-n", "/usr/sbin/xombie-desktop"]
+LOG = os.path.expanduser("~/.cache/xombie-hub.log")
+THEMES = [("teal", "Teal Crypt"), ("moonlight", "Moonlight"), ("dusk", "Dusk")]
+SIZES = [("1", "Small"), ("1.25", "Normal"), ("1.5", "Large"), ("2", "Huge")]
+COLS = 3
+HINT = "WASD move  ·  Call/Enter open  ·  Back = back"
+ACCENTS = {"teal": "#9eff59", "moonlight": "#8fd3ff", "dusk": "#ff9d5c"}
+
+CSS_TEMPLATE = """
+@define-color accent %(accent)s;
+window { background: radial-gradient(circle at 50%% 0%%, #0a2a2b 0%%, #061b1c 70%%, #03100f 100%%); }
+.wordmark { font-family: Creepster; font-size: 24px; color: @accent; text-shadow: 0 0 10px alpha(@accent,0.6); }
+.clock { font-family: Metamorphous; font-size: 17px; color: #eaf7f2; }
+.statusline { font-size: 10px; color: #86b6ac; }
+.pagetitle { font-family: Metamorphous; font-size: 13px; color: #8fd0c4; }
+.hintbar {
+  font-size: 10px; font-weight: bold; color: #03201e;
+  background: linear-gradient(to right, alpha(@accent,0.92), alpha(@accent,0.72));
+  border-radius: 14px; padding: 4px 12px;
+}
+.dim { font-size: 11px; color: #8fc2b8; }
+scrolledwindow, viewport { background: transparent; border: none; }
+
+button.tile {
+  background-image: none;
+  background-color: alpha(#0d4446, 0.55);
+  border: 2px solid alpha(#2b6f6c, 0.8);
+  border-radius: 16px;
+  padding: 7px 3px;
+  box-shadow: 0 2px 8px alpha(#000, 0.35);
+  transition: background-color 120ms ease, border-color 120ms ease, box-shadow 140ms ease;
+}
+button.tile:hover { border-color: alpha(@accent, 0.7); }
+button.tile:focus {
+  background-color: alpha(#15807b, 0.95);
+  border: 2px solid @accent;
+  box-shadow: 0 0 16px alpha(@accent, 0.75), inset 0 0 10px alpha(@accent, 0.18);
+}
+button.tile label.name { font-size: 13px; font-weight: bold; color: #eafff8; }
+button.tile label.sub  { font-size: 9px; color: #8fc2b8; }
+
+entry {
+  background-color: #0b3b3c; color: #eafff8; border: 2px solid @accent;
+  border-radius: 10px; padding: 5px 10px; font-size: 14px; caret-color: @accent;
+}
+list { background: transparent; }
+row { border-radius: 10px; padding: 8px 10px; margin: 1px 0; }
+row:selected { background-color: alpha(#15807b, 0.9); box-shadow: 0 0 12px alpha(@accent,0.5); }
+row label.name { font-size: 13px; font-weight: bold; color: #eafff8; }
+"""
+
+
+def log(*parts):
+    try:
+        with open(LOG, "a") as fh:
+            fh.write(time.strftime("%F %T ") + " ".join(str(p) for p in parts) + "\n")
+    except OSError:
+        pass
+
+
+def run(cmd):
+    log("launch:", " ".join(cmd))
+    try:
+        subprocess.Popen(cmd, start_new_session=True)
+        return True
+    except OSError as err:
+        log("launch FAILED:", err)
+        return False
+
+
+CLASSIC_FILE = os.path.expanduser("~/.config/xombie/classic-desktop")
+SETUP_FILE = os.path.expanduser("~/.config/xombie/setup-done")
+
+
+def sh(cmd, timeout=10):
+    """Run a command, return its output ('' if it fails). Never raises."""
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return (r.stdout or "") + (r.stderr or "")
+    except Exception:                                   # noqa: BLE001
+        return ""
+
+
+def sudo_write(path, value):
+    try:
+        r = subprocess.run(["sudo", "-n", "tee", path], input=value, capture_output=True, text=True, timeout=5)
+        return r.returncode == 0
+    except Exception:                                   # noqa: BLE001
+        return False
+
+
+def backlight():
+    """(sysfs dir, current, max) of the screen backlight, or None."""
+    try:
+        for name in sorted(os.listdir("/sys/class/backlight")):
+            base = f"/sys/class/backlight/{name}"
+            mx = int(read(f"{base}/max_brightness", "0"))
+            if mx > 1:
+                return base, int(read(f"{base}/brightness", "0")), mx
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def bt_devices(kind=None):
+    out = sh(["bluetoothctl", "devices"] + ([kind] if kind else []))
+    return [(m.group(1), m.group(2).strip()) for m in re.finditer(r"^Device ([0-9A-F:]{17}) (.+)$", out, re.M)]
+
+
+def du(path):
+    total = 0
+    for root, _dirs, files in os.walk(path, onerror=lambda e: None):
+        for f in files:
+            try:
+                total += os.lstat(os.path.join(root, f)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def gb(n):
+    return f"{n / 1e9:.1f} GB" if n >= 1e9 else f"{n / 1e6:.0f} MB"
+
+
+def signal_bars():
+    """Wi-Fi strength as bars, read straight from the kernel (no subprocess)."""
+    try:
+        for line in open("/proc/net/wireless"):
+            if ":" in line and not line.lstrip().startswith(("Inter", "face")):
+                dbm = float(line.split()[3].rstrip("."))
+                dbm = dbm - 256 if dbm > 0 else dbm
+                n = 4 if dbm > -55 else 3 if dbm > -67 else 2 if dbm > -75 else 1
+                return "▂▄▆█"[:n] + "·" * (4 - n)
+    except (OSError, ValueError, IndexError):
+        pass
+    return "▂···"
+
+
+def bluetooth_on():
+    try:
+        for name in os.listdir("/sys/class/rfkill"):
+            base = f"/sys/class/rfkill/{name}"
+            if open(f"{base}/type").read().strip() == "bluetooth":
+                return open(f"{base}/soft").read().strip() == "0" and open(f"{base}/hard").read().strip() == "0"
+    except OSError:
+        pass
+    return False
+
+
+def battery_text():
+    """Battery percentage if the hardware reports one (the Hackberry may not)."""
+    try:
+        for name in sorted(os.listdir("/sys/class/power_supply")):
+            base = f"/sys/class/power_supply/{name}"
+            if read(f"{base}/type", "") == "Battery" and os.path.exists(f"{base}/capacity"):
+                pct = int(read(f"{base}/capacity", "0"))
+                charging = read(f"{base}/status", "") == "Charging"
+                return f"{'⚡' if charging else ''}{pct}%"
+    except (OSError, ValueError):
+        pass
+    return ""
+
+
+def terminal(command, title):
+    """A full screen terminal for system jobs (updates, password). Any key closes it at the end."""
+    conf = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "xombie-term-conf")
+    try:
+        os.makedirs(os.path.join(conf, "lxterminal"), exist_ok=True)
+        shutil.copy("/usr/share/xombie/term/lxterminal.conf", os.path.join(conf, "lxterminal", "lxterminal.conf"))
+    except OSError:
+        pass
+    pre = "/usr/lib/xombie/libxombie-fullscreen.so"
+    env = dict(os.environ, XDG_CONFIG_HOME=conf)
+    if os.path.exists(pre):
+        env["LD_PRELOAD"] = (pre + " " + env.get("LD_PRELOAD", "")).strip()
+    inner = command + '; echo; read -n1 -rsp "Press any key to close"'
+    try:
+        subprocess.Popen(["lxterminal", "--no-remote", "-t", title, "-e", "env", "-u", "LD_PRELOAD",
+                          "bash", "-c", inner], env=env, start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    except OSError:
+        return run(["lxterminal", "-t", title, "-e", "bash", "-c", inner])
+
+
+def read(path, default):
+    try:
+        return open(path).read().strip() or default
+    except OSError:
+        return default
+
+
+def label(text, cls, wrap=False, xalign=0.0):
+    lab = Gtk.Label(label=text, xalign=xalign)
+    lab.get_style_context().add_class(cls)
+    if wrap:
+        lab.set_line_wrap(True)
+        lab.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+    else:
+        lab.set_ellipsize(Pango.EllipsizeMode.END)
+    return lab
+
+
+def cardputer_apps():
+    """[(name, desktop-file)] for installed CardputerZero apps."""
+    apps = []
+    for path in sorted(glob.glob(os.path.join(APPLAUNCH_APPS, "*.desktop"))):
+        base = os.path.basename(path)
+        if base.startswith(("xombie-", "ghost-web", "haunt-theme")):
+            continue
+        name = base[:-8]
+        try:
+            for line in open(path, encoding="utf-8", errors="replace"):
+                if line.startswith("Name="):
+                    name = line[5:].strip()
+                    break
+        except OSError:
+            continue
+        apps.append((name, base))
+    return sorted(apps, key=lambda a: a[0].lower())
+
+
+RUN_LOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "xombie-run.lock")
+
+
+def app_window_open():
+    """True while a Cardputer app window (xombie-run) is open: it holds this lock."""
+    import fcntl
+    try:
+        fh = open(RUN_LOCK, "a")
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(fh, fcntl.LOCK_UN)
+        return False
+    except OSError:
+        return True
+    finally:
+        fh.close()
+
+
+def wifi_scan():
+    """[(ssid, signal, secured, in_use)] strongest first."""
+    try:
+        out = subprocess.run(["nmcli", "-t", "-f", "IN-USE,SIGNAL,SECURITY,SSID", "dev", "wifi", "list",
+                              "--rescan", "yes"], capture_output=True, text=True, timeout=40)
+    except Exception as err:  # noqa: BLE001
+        return [], str(err)
+    nets = {}
+    for line in out.stdout.splitlines():
+        parts = line.replace("\\:", "\x00").split(":", 3)
+        if len(parts) < 4:
+            continue
+        ssid = parts[3].replace("\x00", ":").strip()
+        if not ssid:
+            continue
+        sig = int(parts[1]) if parts[1].isdigit() else 0
+        item = (ssid, sig, parts[2].strip() not in ("", "--"), parts[0].strip() == "*")
+        if ssid not in nets or item[3] or sig > nets[ssid][1]:
+            nets[ssid] = item
+    return sorted(nets.values(), key=lambda n: (not n[3], -n[1])), out.stderr.strip()
+
+
+def wifi_current():
+    try:
+        out = subprocess.run(["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi"], capture_output=True, text=True,
+                             timeout=10).stdout
+        for line in out.splitlines():
+            if line.startswith("yes:"):
+                return line[4:].replace("\\:", ":")
+    except Exception:  # noqa: BLE001
+        pass
+    return ""
+
+
+def online():
+    try:
+        state = subprocess.run(["nmcli", "-t", "-f", "STATE", "general"], capture_output=True, text=True,
+                               timeout=8).stdout.strip()
+    except Exception:  # noqa: BLE001
+        return True                      # can't tell: let the Store try
+    return state.startswith("connected") and "local" not in state and "site" not in state
+
+
+class Hub(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Xombie Hub")
+        mon = Gdk.Display.get_default().get_monitor(0)
+        geo = mon.get_geometry() if mon else None
+        self.set_default_size(geo.width if geo else 480, geo.height if geo else 480)
+        self.fullscreen()                       # above the panel: the Hub is the whole screen
+        if os.path.exists(f"{ICONS}/hub.png"):
+            self.set_icon_from_file(f"{ICONS}/hub.png")
+        self.lists, self.grids = {}, {}
+        self.wifi_target, self.wifi_why, self.ssid = None, "", ""
+        self.last_launch = {}
+        self.flash_id = None
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin=10)
+        self.add(outer)
+
+        head = Gtk.Box(spacing=8)
+        head.pack_start(label("XOMBIE", "wordmark"), False, False, 0)
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.clock = label("", "clock", xalign=1.0)
+        self.status = label("", "statusline", xalign=1.0)
+        right.pack_start(self.clock, False, False, 0)
+        right.pack_start(self.status, False, False, 0)
+        head.pack_end(right, True, True, 0)
+        outer.pack_start(head, False, False, 0)
+
+        self.stack = Gtk.Stack()
+        self.stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
+        self.stack.set_transition_duration(120)
+        outer.pack_start(self.stack, True, True, 0)
+
+        self.hint = label(HINT, "hintbar", xalign=0.5)
+        hwrap = Gtk.Box(halign=Gtk.Align.CENTER)
+        hwrap.pack_start(self.hint, False, False, 0)
+        outer.pack_end(hwrap, False, False, 0)
+
+        self.theme_tile = self.size_tile = None
+        self.stack.add_named(self.grid_page("home", None, [
+            ("Store", "Get apps", "graveyard", self.open_store),
+            ("My Apps", "Installed", "hub", self.show_mine),
+            ("Browser", "Web", "browser", lambda: self.launch_cmd(["/usr/bin/xombie-browser"], "Browser")),
+            ("Files", "Documents", "files", lambda: self.launch_cmd(["pcmanfm"], "Files")),
+            ("Terminal", "Command line", "terminal", lambda: self.launch_cmd(["lxterminal", "-e", "bash", "-c", "xombie-fetch; exec bash"], "Terminal")),
+            ("Zombie", "Graveyard pet", "zombie", lambda: self.launch_cmd(
+                ["/usr/bin/xombie-zombie"], "Zombie")),
+            ("Ghost", "Analyzer", "ghost", lambda: self.launch_cmd(
+                ["/usr/bin/xombie-ghost"], "Ghost")),
+            ("Wi-Fi", "Networks", "wifi", lambda: self.show_wifi()),
+            ("Settings", "Everything", "settings", lambda: self.goto("settings")),
+            ("Power", "Shut down", "updates", lambda: self.goto("power")),
+        ]), "home")
+        self.stack.add_named(self.grid_page("settings", "Settings", [
+            ("Rise", "Xombie updates", "updates", lambda: self.launch_cmd(["/usr/bin/xombie-rise"], "Rise")),
+            ("Wi-Fi", "Networks", "wifi", lambda: self.show_wifi()),
+            ("Bluetooth", "Devices", "bluetooth", lambda: self.show_opts("bluetooth")),
+            ("Sound", "Volume", "sound", lambda: self.show_opts("sound")),
+            ("Display", "Screen", "display", lambda: self.show_opts("display")),
+            ("Date & time", "Time zone", "clock", lambda: self.show_opts("time")),
+            ("Storage", "Space", "storage", lambda: self.show_opts("storage")),
+            ("About", "This device", "about", lambda: self.show_opts("about")),
+            ("Theme", "", "graveyard", self.next_theme),
+            ("Text size", "", "settings", self.next_size),
+            ("Password", "Change it", "password", lambda: terminal("passwd", "Change password")),
+            ("Updates", "System update", "updates",
+             lambda: terminal("sudo dpkg --configure -a; sudo apt update && sudo apt full-upgrade", "Updates")),
+            ("Advanced", "More", "advanced", lambda: self.show_opts("advanced")),
+            ("Back", "", "hub", lambda: self.goto("home")),
+        ]), "settings")
+        self.stack.add_named(self.grid_page("power", "Power", [
+            ("Shut down", "Safe off", "updates", lambda: self.power("poweroff")),
+            ("Restart", "", "updates", lambda: self.power("reboot")),
+            ("Back", "", "hub", lambda: self.goto("home")),
+        ]), "power")
+        self.refresh_setting_tiles()
+        self.stack.add_named(self.list_page("mine", "My apps", lambda e: self.run_app(e)), "mine")
+        self.stack.add_named(self.list_page("apps", "All apps", self.launch_info), "apps")
+        self.stack.add_named(self.list_page("wifi", "Wi-Fi", self.pick_wifi), "wifi")
+        self.stack.add_named(self.list_page("opts", "Settings", self.opt_activate), "opts")
+        self.opt_page = None
+        self.stack.add_named(self.build_wifipw(), "wifipw")
+
+        self.connect("key-press-event", self.on_key)
+        self.add_events(Gdk.EventMask.POINTER_MOTION_MASK)
+        self.pointer_hidden = False
+        self.connect("motion-notify-event", lambda *_: self.pointer(True) or False)
+        self.connect("map-event", lambda *_: self.pointer(False) or False)
+        self.connect("map", lambda *_: self.update_net())
+        self.tick_clock()
+        GLib.timeout_add_seconds(15, self.tick_clock)
+        GLib.timeout_add_seconds(30, self.update_net)
+        GLib.timeout_add_seconds(120, self.rise_check)          # look for a Xombie update once online
+
+    # --------------------------------------------------------- builders ---
+    def scroller(self, child, focus_owner):
+        sc = Gtk.ScrolledWindow()
+        sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        sc.add(child)
+        focus_owner.set_focus_vadjustment(sc.get_vadjustment())   # selected item always scrolls into view
+        return sc
+
+    def grid_page(self, name, title, tiles):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        if title:
+            box.pack_start(label(title, "pagetitle"), False, False, 0)
+        g = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True, row_homogeneous=True)
+        if len(tiles) <= COLS:                   # a single row keeps normal tile height
+            g.set_valign(Gtk.Align.START)
+        else:
+            g.set_size_request(-1, 3 * 104)        # at least ~104px per row: scrolls on small screens
+        buttons = []
+        for i, (ttl, sub, icon, action) in enumerate(tiles):
+            b = Gtk.Button()
+            b.get_style_context().add_class("tile")
+            v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER)
+            path = f"{ICONS}/{icon}.png"
+            if os.path.exists(path):
+                img = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_size(path, 36, 36))
+                v.pack_start(img, False, False, 0)
+            b.name_label = label(ttl, "name", xalign=0.5)
+            b.sub_label = label(sub, "sub", xalign=0.5)
+            v.pack_start(b.name_label, False, False, 0)
+            v.pack_start(b.sub_label, False, False, 0)
+            b.add(v)
+            b.connect("clicked", lambda _b, a=action: a())
+            g.attach(b, i % COLS, i // COLS, 1, 1)
+            buttons.append(b)
+            if ttl == "Theme":
+                self.theme_tile = b
+            elif ttl == "Text size":
+                self.size_tile = b
+        self.grids[name] = buttons
+        box.pack_start(self.scroller(g, g), True, True, 0)
+        return box
+
+    def list_page(self, name, title, on_open):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        tl = label(f"{title}      F = search", "pagetitle")
+        self.list_titles = getattr(self, "list_titles", {})
+        self.list_titles[name] = tl
+        box.pack_start(tl, False, False, 0)
+        entry = Gtk.Entry()
+        entry.set_placeholder_text("Type to search, then Enter")
+        entry.set_no_show_all(True)
+        box.pack_start(entry, False, False, 0)
+        status = label("", "dim", wrap=True)
+        box.pack_start(status, False, False, 0)
+        lb = Gtk.ListBox()
+        lb.set_filter_func(lambda row: all(w in row.text for w in entry.get_text().lower().split()))
+        lb.connect("row-activated", lambda _l, row: on_open(row.data))
+        box.pack_start(self.scroller(lb, lb), True, True, 0)
+        entry.connect("changed", lambda *_: lb.invalidate_filter())
+        entry.connect("activate", lambda *_: self.focus_list(name))
+        self.lists[name] = (entry, status, lb)
+        return box
+
+    def set_rows(self, name, items):
+        entry, _status, lb = self.lists[name]
+        for row in lb.get_children():
+            lb.remove(row)
+        for title, right, data in items:
+            row = Gtk.ListBoxRow()
+            row.data, row.text = data, title.lower()
+            h = Gtk.Box(spacing=8)
+            h.pack_start(label(title, "name"), True, True, 0)
+            if right:
+                h.pack_end(label(right, "dim"), False, False, 0)
+            row.add(h)
+            lb.add(row)
+        lb.show_all()
+        entry.set_text("")
+        entry.hide()
+
+    def rows(self, name):
+        return [r for r in self.lists[name][2].get_children() if r.get_child_visible()]
+
+    def focus_list(self, name, index=0):
+        rows = self.rows(name)
+        if rows:
+            row = rows[max(0, min(index, len(rows) - 1))]
+            self.lists[name][2].select_row(row)
+            row.grab_focus()
+
+    def goto(self, name):
+        self.stack.set_visible_child_name(name)
+        if name in self.grids:
+            self.grids[name][0].grab_focus()
+        elif name in self.lists:
+            self.focus_list(name)
+
+    # --------------------------------------------------------- feedback ---
+    def flash(self, text, secs=4):
+        """Show a short message in the hint bar, so every press visibly does something."""
+        self.hint.set_text(text)
+        if self.flash_id:
+            GLib.source_remove(self.flash_id)
+        self.flash_id = GLib.timeout_add_seconds(secs, self.unflash)
+
+    def unflash(self):
+        self.flash_id = None
+        self.hint.set_text(HINT)
+        return False
+
+    def launch_cmd(self, cmd, name):
+        now = time.time()
+        if now - self.last_launch.get(name, 0) < 4:      # ignore repeat presses while it opens
+            return
+        self.last_launch[name] = now
+        if cmd and cmd[0] in ("/usr/bin/xombie-run", "/usr/bin/xombie-zombie", "/usr/bin/xombie-ghost", "/usr/bin/xombie-rise"):
+            self.last_launch["_any"] = now       # app windows take a few seconds to appear
+        self.flash(f"Opening {name}..." if run(cmd) else f"Could not open {name}")
+
+    def run_app(self, entry):
+        name, base = entry
+        self.launch_cmd(["/usr/bin/xombie-run", base], name)
+
+    def rise_check(self):
+        def work():
+            try:
+                out = subprocess.run(["/usr/bin/xombie-rise", "--check"], capture_output=True,
+                                     text=True, timeout=60).stdout.strip()
+            except Exception as e:                          # noqa: BLE001
+                log("rise check failed", repr(e))
+                return
+            if out:
+                log("rise: update available", out)
+                GLib.idle_add(self.rise_found, out)
+        threading.Thread(target=work, daemon=True).start()
+        GLib.timeout_add_seconds(6 * 3600, self.rise_check)
+        return False
+
+    def rise_found(self, version):
+        for b in self.grids.get("home", []):
+            if b.name_label.get_text() == "Settings":
+                b.sub_label.set_text("Update ready!")
+        for b in self.grids.get("settings", []):
+            if b.name_label.get_text() == "Rise":
+                b.sub_label.set_text(f"Xombie {version} ready")
+        self.flash(f"Xombie {version} has risen! Settings > Rise to install.", 12)
+        return False
+
+    def power(self, action):
+        log("power pressed:", action)
+        self.flash("Saving... wait for the screen to go dark, THEN switch off." if action == "poweroff"
+                   else "Restarting...", 60)
+        for b in self.grids["power"]:
+            b.set_sensitive(False)
+        subprocess.call(["sync"])
+        threading.Thread(target=self.power_worker, args=(action,), daemon=True).start()
+
+    def power_worker(self, action):
+        time.sleep(0.6)
+        tries = [["sudo", "-n", "/usr/sbin/xombie-desktop", "power", action],
+                 ["sudo", "-n", "systemctl", "start", action + ".target", "--job-mode=replace-irreversibly"],
+                 ["sudo", "-n", "systemctl", "-i", action]]
+        for cmd in tries:
+            try:
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+                log("power:", " ".join(cmd), "rc", r.returncode, (r.stderr or "").strip()[:200])
+                if r.returncode == 0:
+                    return
+            except Exception as e:                          # noqa: BLE001
+                log("power:", " ".join(cmd), "failed", repr(e))
+        GLib.idle_add(self.power_failed)
+
+    def power_failed(self):
+        self.flash("Could not shut down. Try again, or hold the power switch.", 8)
+        for b in self.grids["power"]:
+            b.set_sensitive(True)
+        return False
+
+    # ------------------------------------------------------- settings pages
+    # Each page is a list of rows: (title, value shown on the right, action or None).
+    # Enter on a row runs its action, then the page refreshes.
+    OPT_TITLES = {"setup": "Welcome to Xombie OS", "bluetooth": "Bluetooth", "btscan": "Bluetooth: nearby devices", "sound": "Sound",
+                  "display": "Display", "time": "Date & time", "zones": "Time zone",
+                  "storage": "Storage", "about": "About Xombie", "advanced": "Advanced"}
+
+    def show_opts(self, page):
+        self.opt_page = page
+        title = self.OPT_TITLES.get(page, "Settings")
+        if page in ("bluetooth", "btscan", "storage", "about"):
+            # these read the system (slow commands): fill them in off the UI thread
+            self.set_rows("opts", [])
+            self.lists["opts"][1].set_text("Reading...")
+            self.list_titles["opts"].set_text(title)
+            self.goto("opts")
+
+            def work():
+                try:
+                    rows, note = getattr(self, f"opts_{page}")()
+                except Exception as e:                      # noqa: BLE001
+                    log("settings page failed:", page, repr(e))
+                    rows, note = [], "Couldn't read that right now."
+                GLib.idle_add(self.fill_opts, page, rows, note)
+            threading.Thread(target=work, daemon=True).start()
+            return
+        rows, note = getattr(self, f"opts_{page}")()
+        self.fill_opts(page, rows, note)
+        self.list_titles["opts"].set_text(title)
+        self.goto("opts")
+
+    def fill_opts(self, page, rows, note=""):
+        if self.opt_page != page:
+            return False
+        self.set_rows("opts", [(t, v, a) for t, v, a in rows])
+        self.lists["opts"][1].set_text(note)
+        self.focus_list("opts")
+        return False
+
+    def opt_activate(self, action):
+        if not action:
+            return
+        keep = self.rows("opts").index(self.lists["opts"][2].get_selected_row()) \
+            if self.lists["opts"][2].get_selected_row() in self.rows("opts") else 0
+        try:
+            result = action()
+        except Exception as e:                              # noqa: BLE001
+            log("setting failed:", repr(e))
+            self.flash("That didn't work.")
+            return
+        if isinstance(result, str) and result and result != "navigated":
+            self.flash(result)
+        if result != "navigated":
+            page = self.opt_page
+            self.show_opts(page)
+            if page not in ("bluetooth", "btscan", "storage", "about"):
+                self.focus_list("opts", keep)
+
+    # sound
+    def opts_sound(self):
+        out = sh(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
+        m = re.search(r"([\d.]+)", out or "")
+        vol = int(round(float(m.group(1)) * 100)) if m else None
+        muted = "MUTED" in (out or "")
+        now = "no speaker found" if vol is None else ("muted" if muted else f"{vol}%")
+
+        def vol_by(step):
+            return lambda: sh(["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", step]) and None
+        return [("Volume", now, None),
+                ("Louder", "+10%", vol_by("10%+")),
+                ("Quieter", "-10%", vol_by("10%-")),
+                ("Mute", "on" if muted else "off",
+                 lambda: sh(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]) and None)], \
+            "" if vol is not None else "No audio output was found."
+
+    # display
+    def opts_display(self):
+        bl = backlight()
+        rows = []
+        if bl:
+            cur, mx = bl[1], bl[2]
+            pct = int(round(cur * 100 / mx)) if mx else 0
+
+            def set_pct(p):
+                v = max(1, min(mx, int(round(mx * p / 100))))
+                return lambda: sudo_write(f"{bl[0]}/brightness", str(v)) and None
+            rows += [("Brightness", f"{pct}%", None),
+                     ("Brighter", "+20%", set_pct(min(100, pct + 20))),
+                     ("Dimmer", "-20%", set_pct(max(10, pct - 20)))]
+        rows += [("Theme", dict(THEMES).get(read(THEME_FILE, "teal"), "Teal Crypt"),
+                  lambda: self.next_theme() or None),
+                 ("Text size", dict(SIZES).get(read(SCALE_FILE, "1.5"), "Large"),
+                  lambda: self.next_size() or None)]
+        return rows, ("" if bl else "This screen has no brightness control (it is either on or off).")
+
+    # date & time
+    ZONES = [("America/New_York", "Eastern"), ("America/Chicago", "Central"), ("America/Denver", "Mountain"),
+             ("America/Phoenix", "Arizona"), ("America/Los_Angeles", "Pacific"), ("America/Anchorage", "Alaska"),
+             ("Pacific/Honolulu", "Hawaii"), ("Europe/London", "UK"), ("Europe/Berlin", "Central Europe"),
+             ("Asia/Tokyo", "Japan"), ("Australia/Sydney", "Sydney"), ("UTC", "UTC")]
+
+    def opts_time(self):
+        tz = os.path.realpath("/etc/localtime").split("zoneinfo/")[-1]
+        name = dict(self.ZONES).get(tz, tz)
+        synced = "yes" if "yes" in sh(["timedatectl", "show", "-p", "NTPSynchronized", "--value"]) else "not yet"
+        return [("Time", time.strftime("%-I:%M %p  %a %b %-d %Y"), None),
+                ("Time zone", name, lambda: self.show_opts("zones") or "navigated"),
+                ("Set from the internet", synced,
+                 lambda: sh(["sudo", "-n", "timedatectl", "set-ntp", "true"]) and "Syncing the clock...")], \
+            "The clock sets itself once Wi-Fi is connected."
+
+    def opts_zones(self):
+        def pick(z):
+            def go():
+                sh(["sudo", "-n", "timedatectl", "set-timezone", z])
+                self.show_opts("setup" if self.setup_needed() else "time")
+                return "navigated"
+            return go
+        return [(label_, z.split("/")[-1].replace("_", " "), pick(z)) for z, label_ in self.ZONES], ""
+
+    # bluetooth (runs in a thread)
+    def opts_bluetooth(self):
+        on = bluetooth_on()
+        rows = [("Bluetooth", "on" if on else "off", self.bt_toggle)]
+        if on:
+            rows.append(("Find devices", "scan 8 s", lambda: self.show_opts("btscan") or "navigated"))
+            for mac, name in bt_devices("Paired"):
+                connected = "Connected: yes" in sh(["bluetoothctl", "info", mac])
+                rows.append((name, "connected" if connected else "paired", self.bt_connect_toggle(mac, connected)))
+        note = ("Pick a paired device to connect or disconnect it." if on
+                else "Turn Bluetooth on to use headphones, speakers or controllers.")
+        return rows, note
+
+    def opts_btscan(self):
+        sh(["bluetoothctl", "--timeout", "8", "scan", "on"], timeout=15)
+        paired = {m for m, _ in bt_devices("Paired")}
+        rows = [(name, "pair", self.bt_pair(mac)) for mac, name in bt_devices()
+                if mac not in paired and name.replace("-", ":") != mac]
+        return rows, ("Pick a device to pair it. Put it in pairing mode first." if rows
+                      else "Nothing found. Put the device in pairing mode and try again (Back, then Find devices).")
+
+    def bt_toggle(self):
+        if bluetooth_on():
+            sh(["bluetoothctl", "power", "off"])
+            sh(["sudo", "-n", "rfkill", "block", "bluetooth"])
+        else:
+            sh(["sudo", "-n", "rfkill", "unblock", "bluetooth"])
+            time.sleep(1)
+            sh(["bluetoothctl", "power", "on"])
+        return None
+
+    def bt_pair(self, mac):
+        def go():
+            self.flash("Pairing... this can take 20 seconds", 20)
+
+            def work():
+                ok = "succeeded" in sh(["bluetoothctl", "--timeout", "20", "pair", mac], timeout=30).lower()
+                sh(["bluetoothctl", "trust", mac])
+                ok = "successful" in sh(["bluetoothctl", "--timeout", "10", "connect", mac], timeout=15).lower() or ok
+                GLib.idle_add(lambda: (self.flash("Paired" if ok else "Pairing failed. Is it in pairing mode?"),
+                                       self.show_opts("bluetooth")) and False)
+            threading.Thread(target=work, daemon=True).start()
+            return "navigated"
+        return go
+
+    def bt_connect_toggle(self, mac, connected):
+        def go():
+            sh(["bluetoothctl", "--timeout", "10", "disconnect" if connected else "connect", mac], timeout=15)
+            return "Disconnected" if connected else "Connecting..."
+        return go
+
+    # storage (thread)
+    def opts_storage(self):
+        st = os.statvfs("/")
+        total, free = st.f_blocks * st.f_frsize, st.f_bavail * st.f_frsize
+        home = os.path.expanduser("~")
+        rows = [("Card", f"{gb(total - free)} used of {gb(total)}", None),
+                ("Free space", gb(free), None),
+                ("Your files", gb(du(home)), None),
+                ("Download cache", gb(du("/var/cache/apt/archives")), None),
+                ("System logs", gb(du("/var/log/journal")), None),
+                ("Clean up", "cache + old logs", lambda: (
+                    sh(["sudo", "-n", "apt-get", "clean"], timeout=60),
+                    sh(["sudo", "-n", "journalctl", "--vacuum-size=30M"], timeout=60)) and "Cleaned up")]
+        return rows, ""
+
+    # about (thread)
+    def opts_about(self):
+        osr = dict(re.findall(r'^(\w+)="?([^"\n]*)"?', open("/etc/os-release").read(), re.M))
+        model = read("/proc/device-tree/model", "Raspberry Pi").replace("\x00", "")
+        mem = dict(re.findall(r"^(\w+):\s+(\d+)", open("/proc/meminfo").read(), re.M))
+        up = int(float(open("/proc/uptime").read().split()[0]))
+        ip = sh(["hostname", "-I"]).split()
+        return [("System", osr.get("PRETTY_NAME", "Xombie OS"), None),
+                ("Device", "HackberryPi Zero", None),
+                ("Board", model.replace("Raspberry Pi ", "Pi "), None),
+                ("Kernel", os.uname().release, None),
+                ("Memory", f"{int(mem.get('MemAvailable', 0)) // 1024} MB free of {int(mem.get('MemTotal', 0)) // 1024} MB", None),
+                ("Uptime", f"{up // 3600}h {up % 3600 // 60}m", None),
+                ("Name", os.uname().nodename, None),
+                ("Address", ip[0] if ip else "offline", None),
+                ("Website", "xombie-os.pages.dev", None)], ""
+
+    # first boot setup: a short checklist shown until "Done" is chosen
+    def setup_needed(self):
+        return not os.path.exists(SETUP_FILE)
+
+    def opts_setup(self):
+        tz = os.path.realpath("/etc/localtime").split("zoneinfo/")[-1]
+        wifi = self.ssid or ""
+        changed = os.path.exists(os.path.expanduser("~/.config/xombie/password-changed"))
+
+        def pw():
+            terminal("passwd && touch ~/.config/xombie/password-changed", "Change password")
+            return "navigated"
+
+        def done():
+            os.makedirs(os.path.dirname(SETUP_FILE), exist_ok=True)
+            open(SETUP_FILE, "w").close()
+            self.goto("home")
+            self.flash("Welcome to the horde.", 5)
+            return "navigated"
+        return [("1  Connect to Wi-Fi", f"✓ {wifi}" if wifi else "not yet",
+                 lambda: self.show_wifi("Pick your network. Back returns to setup.") or "navigated"),
+                ("2  Time zone", dict(self.ZONES).get(tz, tz), lambda: self.show_opts("zones") or "navigated"),
+                ("3  Change the password", "✓ done" if changed else "still xombie", pw),
+                ("4  Controls", "WASD move · Call/Enter open · Back x3 = home", None),
+                ("5  Done, take me to the Hub", "", done)], \
+            "Welcome to Xombie OS. A few quick things, then you're in. (Back skips for now.)"
+
+    # advanced
+    def opts_advanced(self):
+        classic = os.path.exists(CLASSIC_FILE)
+        ssh_on = sh(["systemctl", "is-enabled", "ssh"]).strip() == "enabled"
+
+        def toggle_ssh():
+            if ssh_on:
+                sh(["sudo", "-n", "systemctl", "disable", "--now", "ssh"], timeout=30)
+                return "Remote login is off"
+            sh(["sudo", "-n", "systemctl", "enable", "--now", "ssh"], timeout=30)
+            return "Remote login is on. Change the password first if you haven't!"
+
+        def toggle_classic():
+            if classic:
+                os.remove(CLASSIC_FILE)
+                return "Classic desktop off from the next restart"
+            os.makedirs(os.path.dirname(CLASSIC_FILE), exist_ok=True)
+            open(CLASSIC_FILE, "w").close()
+            return "Classic desktop on from the next restart"
+        return [("All apps", "every program", lambda: self.show_all_apps() or "navigated"),
+                ("M5 Launcher", "classic menu",
+                 lambda: self.launch_cmd(["/usr/bin/xombie-run", "launcher"], "M5 Launcher") or "navigated"),
+                ("First-time setup", "run it again", lambda: self.show_opts("setup") or "navigated"),
+                ("Classic desktop", "on" if classic else "off", toggle_classic),
+                ("Remote login (SSH)", "on" if ssh_on else "off", toggle_ssh),
+                ("Peek at the desktop", "", lambda: self.iconify() or "navigated")], \
+            ("Classic desktop brings back the Raspberry Pi desktop and taskbar behind the Hub (uses more memory). "
+             "Remote login lets other computers on your Wi-Fi log in with your password.")
+
+    # ---------------------------------------------------------- clock ----
+    def tick_clock(self):
+        now = time.localtime()
+        self.clock.set_text(time.strftime("%-I:%M %p", now))
+        parts = [time.strftime("%a %b %-d", now)]
+        if self.ssid:
+            parts.append(f"{signal_bars()} {self.ssid}")
+        else:
+            parts.append("Wi-Fi off")
+        if bluetooth_on():
+            parts.append("BT")
+        bat = battery_text()
+        if bat:
+            parts.append(bat)
+        self.status.set_text("   ·   ".join(parts))
+        return True
+
+    # ---------------------------------------------------------- settings --
+    def refresh_setting_tiles(self):
+        if self.theme_tile:
+            self.theme_tile.sub_label.set_text(dict(THEMES).get(read(THEME_FILE, "teal"), "Teal Crypt"))
+        if self.size_tile:
+            self.size_tile.sub_label.set_text(dict(SIZES).get(read(SCALE_FILE, "1.5"), "Large"))
+
+    def next_theme(self):
+        keys = [k for k, _ in THEMES]
+        cur = read(THEME_FILE, "teal")
+        nxt = keys[(keys.index(cur) + 1) % len(keys)] if cur in keys else "teal"
+        if subprocess.call(HELPER + ["theme", nxt]) == 0:
+            for cmd in (["pcmanfm-pi", "--reconfigure"], ["pcmanfm", "--reconfigure"]):
+                if shutil.which(cmd[0]):
+                    subprocess.call(cmd)
+                    break
+        self.apply_accent(nxt)
+        self.refresh_setting_tiles()
+
+    def next_size(self):
+        keys = [k for k, _ in SIZES]
+        cur = read(SCALE_FILE, "1.5")
+        nxt = keys[(keys.index(cur) + 1) % len(keys)] if cur in keys else "1.5"
+        if subprocess.call(HELPER + ["scale", nxt]) == 0:
+            subprocess.call(["/usr/bin/xombie-scale"])
+        self.refresh_setting_tiles()
+
+    def apply_accent(self, theme):
+        provider = Gtk.CssProvider()
+        provider.load_from_data((CSS_TEMPLATE % {"accent": ACCENTS.get(theme, ACCENTS["teal"])}).encode())
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider,
+                                                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+
+    # ------------------------------------------------------------ apps ---
+    def show_mine(self):
+        apps = cardputer_apps()
+        self.set_rows("mine", [(a[0], "", a) for a in apps])
+        self.lists["mine"][1].set_text("" if apps else "No apps yet. Open the Store to get some.")
+        self.goto("mine")
+
+    def show_all_apps(self):
+        apps = sorted((a for a in Gio.AppInfo.get_all() if a.should_show()),
+                      key=lambda a: (a.get_display_name() or "").lower())
+        self.set_rows("apps", [(a.get_display_name() or "?", "", a) for a in apps])
+        self.goto("apps")
+
+    def launch_info(self, app):
+        try:
+            app.launch([], None)
+            self.flash(f"Opening {app.get_display_name()}...")
+        except Exception as err:  # noqa: BLE001
+            log("launch failed:", err)
+            self.flash("Could not open that app")
+        self.goto("home")
+
+    # ------------------------------------------------------------ store ---
+    def open_store(self):
+        """The Store is empty without internet: check first (off the UI thread), else go to Wi-Fi."""
+        if time.time() - self.last_launch.get("Store", 0) < 4:
+            return
+        self.flash("Checking internet...", 10)
+
+        def work():
+            ok = online()
+            GLib.idle_add(self.store_checked, ok)
+        threading.Thread(target=work, daemon=True).start()
+
+    def store_checked(self, ok):
+        if ok:
+            self.launch_cmd(["/usr/bin/xombie-run", "store"], "Store")
+        else:
+            self.unflash()
+            self.show_wifi("The Store needs internet. Pick your Wi-Fi network; the Store opens right after.",
+                           then_store=True)
+        return False
+
+    # ------------------------------------------------------------ wi-fi ---
+    def update_net(self):
+        def work():
+            ssid = wifi_current()
+            GLib.idle_add(self.set_ssid, ssid)
+        threading.Thread(target=work, daemon=True).start()
+        return True
+
+    def set_ssid(self, ssid):
+        self.ssid = ssid
+        self.tick_clock()
+        return False
+
+    def show_wifi(self, why="", then_store=False):
+        self.wifi_why, self.store_after_wifi = why, then_store
+        self.set_rows("wifi", [])
+        self.lists["wifi"][1].set_text((why + "\n" if why else "") + "Turning Wi-Fi on and looking for networks...")
+        self.goto("wifi")
+        threading.Thread(target=self.scan_thread, daemon=True).start()
+
+    def scan_thread(self):
+        subprocess.call(HELPER + ["wifi-on"])
+        nets, err = wifi_scan()
+        if not nets:
+            GLib.usleep(4_000_000)
+            nets, err = wifi_scan()
+        GLib.idle_add(self.fill_wifi, nets, err)
+
+    def fill_wifi(self, nets, err):
+        self.set_rows("wifi", [(("* " if n[3] else "") + n[0], f"{n[1]}%  {'locked' if n[2] else 'open'}", n)
+                               for n in nets])
+        why = self.wifi_why
+        self.lists["wifi"][1].set_text((why + "\n" if why else "") +
+                                       (f"{len(nets)} networks. * = connected. Enter to connect." if nets else
+                                        f"No networks found. {err}  Press Q, then open Wi-Fi again to rescan."))
+        if self.stack.get_visible_child_name() == "wifi":
+            self.focus_list("wifi")
+        return False
+
+    def build_wifipw(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=10)
+        self.pw_title = label("", "pagetitle", wrap=True)
+        box.pack_start(self.pw_title, False, False, 0)
+        self.pw_entry = Gtk.Entry()
+        self.pw_entry.set_placeholder_text("Wi-Fi password, then Enter")
+        self.pw_entry.set_visibility(True)
+        self.pw_entry.connect("activate", lambda *_: self.connect_wifi(self.pw_entry.get_text()))
+        box.pack_start(self.pw_entry, False, False, 0)
+        self.pw_status = label("Type the password and press Enter.  Esc = cancel.", "dim", wrap=True)
+        box.pack_start(self.pw_status, False, False, 0)
+        return box
+
+    def pick_wifi(self, net):
+        self.wifi_target = net[0]
+        if net[3]:
+            self.wifi_done(True, "")
+        elif net[2]:
+            self.pw_title.set_text(f"Password for  {net[0]}")
+            self.pw_entry.set_text("")
+            self.pw_status.set_text("Type the password and press Enter.  Esc = cancel.")
+            self.stack.set_visible_child_name("wifipw")
+            self.pw_entry.grab_focus()
+        else:
+            self.stack.set_visible_child_name("wifipw")
+            self.pw_title.set_text(f"Connecting to  {net[0]}")
+            self.connect_wifi("")
+
+    def connect_wifi(self, password):
+        ssid = self.wifi_target
+        self.pw_status.set_text("Connecting...")
+        self.pw_entry.set_sensitive(False)
+
+        def work():
+            res = subprocess.run(HELPER + ["wifi", ssid], input=password + "\n", capture_output=True, text=True)
+            msg = (res.stdout + res.stderr).strip().splitlines()[-1:] if res.returncode else []
+            GLib.idle_add(self.wifi_done, res.returncode == 0, msg[0] if msg else "")
+        threading.Thread(target=work, daemon=True).start()
+
+    def wifi_done(self, ok, msg):
+        self.pw_entry.set_sensitive(True)
+        self.update_net()
+        if ok:
+            self.goto("home")
+            if self.setup_needed():
+                self.ssid = self.wifi_target or self.ssid
+                self.show_opts("setup")
+                self.flash(f"Connected to {self.wifi_target}")
+            elif getattr(self, "store_after_wifi", False):      # they came here from the Store: take them back
+                self.store_after_wifi = False
+                self.last_launch.pop("Store", None)
+                self.open_store()
+            else:
+                self.flash(f"Connected to {self.wifi_target}")
+        else:
+            self.pw_status.set_markup(f"<span foreground='#ff7a6b'>Could not connect: "
+                                      f"{GLib.markup_escape_text(msg)}</span>\nCheck the password and press Enter "
+                                      "to try again.  Esc = cancel.")
+            self.pw_entry.grab_focus()
+        return False
+
+    # ------------------------------------------------------------- keys ---
+    def back(self):
+        page = self.stack.get_visible_child_name()
+        if page == "opts" and self.opt_page == "setup":
+            self.goto("home")
+            self.flash("Setup is in Settings > Advanced whenever you want it.", 5)
+            return
+        if self.setup_needed() and page in ("wifi", "wifipw", "opts") and not (page == "opts" and self.opt_page == "setup"):
+            self.show_opts("setup")
+            return
+        if page == "opts" and self.opt_page in ("btscan",):
+            self.show_opts("bluetooth")
+            return
+        self.goto({"wifipw": "wifi", "apps": "advanced_back", "opts": "settings"}.get(page, "home")
+                  .replace("advanced_back", "settings"))
+
+    def move(self, dx, dy):
+        page = self.stack.get_visible_child_name()
+        focus = self.get_focus()
+        if page in self.grids:
+            buttons = self.grids[page]
+            i = buttons.index(focus) if focus in buttons else 0
+            col, row = i % COLS, i // COLS
+            col = max(0, min(COLS - 1, col + dx))
+            row = max(0, min((len(buttons) - 1) // COLS, row + dy))
+            buttons[min(row * COLS + col, len(buttons) - 1)].grab_focus()
+        elif page in self.lists:
+            rows = self.rows(page)
+            cur = self.lists[page][2].get_selected_row()
+            i = rows.index(cur) if cur in rows else -1
+            self.focus_list(page, i + dy + dx * 6 if i >= 0 else 0)
+
+    def pointer(self, visible):
+        win = self.get_window()
+        if win is None or self.pointer_hidden == (not visible):
+            return
+        self.pointer_hidden = not visible
+        win.set_cursor(None if visible else Gdk.Cursor.new_for_display(self.get_display(),
+                                                                         Gdk.CursorType.BLANK_CURSOR))
+
+    def on_key(self, _w, event):
+        # While an app is open on top, its keys must not also press Hub tiles underneath
+        # (that used to open a second Store, and two Stores fought over the screen).
+        if app_window_open() or time.time() - self.last_launch.get("_any", 0) < 6:
+            return True
+        self.pointer(False)
+        if event.hardware_keycode == 66 or event.keyval == Gdk.KEY_Caps_Lock:   # Call key = open
+            focus = self.get_focus()
+            if isinstance(focus, Gtk.Entry):
+                focus.emit("activate")
+            elif focus is not None:
+                focus.activate()
+            return True
+        if event.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK):
+            return False
+        page = self.stack.get_visible_child_name()
+        key = event.keyval
+        focus = self.get_focus()
+        if isinstance(focus, Gtk.Entry):
+            if key == Gdk.KEY_Escape or (key == Gdk.KEY_Down and page in self.lists):
+                if page in self.lists:
+                    if key == Gdk.KEY_Escape:
+                        focus.set_text("")
+                        focus.hide()
+                    self.focus_list(page)
+                else:
+                    self.back()
+                return True
+            return False
+        ch = chr(Gdk.keyval_to_unicode(key) or 0).lower()
+        moves = {"w": (0, -1), "s": (0, 1), "a": (-1, 0), "d": (1, 0)}
+        arrows = {Gdk.KEY_Up: (0, -1), Gdk.KEY_Down: (0, 1), Gdk.KEY_Left: (-1, 0), Gdk.KEY_Right: (1, 0)}
+        step = moves.get(ch) or arrows.get(key)
+        if step:
+            self.move(*step)
+            return True
+        if ch in ("e", " ") and focus is not None:
+            focus.activate()
+            return True
+        if ch == "q" or key in (Gdk.KEY_Escape, Gdk.KEY_BackSpace):
+            if page != "home":
+                self.back()
+            return True
+        if ch in ("f", "/") and page in self.lists:
+            entry = self.lists[page][0]
+            entry.show()
+            entry.grab_focus()
+            return True
+        return False
+
+
+log("python loaded")
+
+
+class HubApp(Gtk.Application):
+    """Single instance: launching the Hub again brings it to the front."""
+
+    def __init__(self):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE)
+        self.win = None
+
+    def do_startup(self):
+        Gtk.Application.do_startup(self)
+        provider = Gtk.CssProvider()
+        provider.load_from_data((CSS_TEMPLATE % {"accent": ACCENTS.get(read(THEME_FILE, "teal"),
+                                                                        ACCENTS["teal"])}).encode())
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider,
+                                                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    @staticmethod
+    def mark_ready():
+        try:
+            open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "xombie-hub-ready"), "w").close()
+        except OSError:
+            pass
+        log("hub ready")
+        return False
+
+    def do_activate(self):
+        if not self.win:
+            log("hub starting")
+            self.win = Hub(self)
+            self.win.show_all()
+            self.win.goto("home")
+            if self.win.setup_needed():
+                GLib.timeout_add(600, lambda: self.win.show_opts("setup") and False)
+            GLib.idle_add(self.mark_ready)
+            return
+        subprocess.call(["pkill", "-TERM", "-f", "/usr/bin/xombie-run"])   # home closes Cardputer app windows
+        self.win.goto("home")
+        self.win.present()
+        # Normally the Hub is already in front once the app window is gone. Only if something else
+        # (like the desktop) kept the focus do we re-map the window - that re-map is what used to
+        # flash the desktop for a split second, so it is now the rare last resort.
+        GLib.timeout_add(700, self.ensure_front)
+
+    def ensure_front(self):
+        if self.win and not self.win.is_active() and not app_window_open():
+            log("hub not in front: re-mapping")
+            self.win.hide()
+            self.win.show()
+            self.win.fullscreen()
+            self.win.present()
+        return False
+
+
+if __name__ == "__main__":
+    sys.exit(HubApp().run([sys.argv[0]]))

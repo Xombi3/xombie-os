@@ -1,0 +1,3 @@
+#!/bin/sh
+# Ghost Web: tiny text browser that fits the launcher screen.
+exec lynx -accept_all_cookies -nopause "${1:-https://lite.duckduckgo.com/lite/}"

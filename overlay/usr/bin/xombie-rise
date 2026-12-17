@@ -1,0 +1,480 @@
+#!/usr/bin/python3
+# Xombie OS - Rise: over-the-air updates from the project's GitHub releases.
+#
+# Since 1.5 Xombie is a set of Debian packages from its own signed repository, and Rise is a
+# friendly front end for upgrading them with apt. Devices from before 1.5 (no packages yet) use
+# the older path below, which also carries them over to the packages.
+#
+# Older path: the newest release of the GitHub repo named in
+# /etc/xombie/rise.conf (REPO=owner/name). Its tag is the version (v1.3 or 1.3)
+# and it must carry an asset named xombie-update-<version>.tar.gz. If the release
+# also has a SHA256SUMS file, the download is checked against it.
+# Installing puts the update on the boot drive and restarts; the normal updater
+# unpacks it during boot (log: xombie-update.log on the boot drive) and restarts once more.
+#
+#   xombie-rise            the full screen app (Hub > Settings > Rise)
+#   xombie-rise --check    print the newer version if there is one (used by the Hub)
+import hashlib, json, os, re, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+
+CONF = "/etc/xombie/rise.conf"
+RELEASE_FILE = "/etc/xombie-release"
+LOG = os.path.expanduser("~/.cache/xombie-rise.log")
+UA = "XombieOS-Rise"
+
+
+def log(msg):
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        with open(LOG, "a") as f:
+            f.write(time.strftime("%F %T ") + msg + "\n")
+    except OSError:
+        pass
+
+
+def read_conf():
+    conf = {"REPO": ""}
+    try:
+        for line in open(CONF):
+            line = line.strip()
+            if "=" in line and not line.startswith("#"):
+                k, v = line.split("=", 1)
+                conf[k.strip()] = v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return conf
+
+
+def current_version():
+    try:
+        return open(RELEASE_FILE).read().strip() or "0"
+    except OSError:
+        return "0"
+
+
+def vtuple(v):
+    nums = re.findall(r"\d+", v or "")
+    return tuple(int(n) for n in nums) if nums else (0,)
+
+
+def fetch(url, timeout=20):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def latest_release():
+    """Returns (version, notes, tarball_url, tarball_name, sums_url) or raises with a friendly message."""
+    repo = read_conf().get("REPO", "")
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo or ""):
+        raise RuntimeError("No update source is set up yet (REPO in /etc/xombie/rise.conf).")
+    try:
+        data = json.loads(fetch(f"https://api.github.com/repos/{repo}/releases/latest"))
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise RuntimeError(f"No releases found for {repo} yet.")
+        if e.code == 403:
+            raise RuntimeError("GitHub says to slow down. Try again in an hour.")
+        raise RuntimeError(f"GitHub answered {e.code}.")
+    except (urllib.error.URLError, OSError):
+        raise RuntimeError("Can't reach GitHub. Connect to Wi-Fi first (Hub > Wi-Fi).")
+    tag = data.get("tag_name", "")
+    version = tag.lstrip("vV")
+    assets = data.get("assets", [])
+    want = f"xombie-update-{version}.tar.gz"
+    tar = next((a for a in assets if a.get("name") == want), None) or \
+        next((a for a in assets if re.fullmatch(r"xombie-update-.*\.tar\.gz", a.get("name", ""))), None)
+    sums = next((a for a in assets if "sha256" in a.get("name", "").lower()), None)
+    return (version, (data.get("body") or "").strip(), tar and tar["browser_download_url"],
+            tar and tar["name"], sums and sums["browser_download_url"])
+
+
+SOURCES = "/etc/apt/sources.list.d/xombie.sources"
+APT_ONLY_XOMBIE = ["-o", f"Dir::Etc::SourceList={SOURCES}", "-o", "Dir::Etc::SourceParts=-",
+                   "-o", "APT::Get::List-Cleanup=0"]
+
+
+def apt_mode():
+    """True once Xombie is installed as packages (1.5 and later)."""
+    if not os.path.exists(SOURCES):
+        return False
+    r = subprocess.run(["dpkg-query", "-W", "-f", "${Status}", "xombie"], capture_output=True, text=True)
+    return "install ok installed" in r.stdout
+
+
+def apt_check():
+    """Refresh only the Xombie repository, then compare installed vs. newest. Returns newer version or None."""
+    r = subprocess.run(["sudo", "-n", "apt-get", "update", "-q"] + APT_ONLY_XOMBIE,
+                       capture_output=True, text=True, timeout=180)
+    if r.returncode != 0:
+        err = (r.stderr or r.stdout).strip().splitlines()
+        log("apt update failed: " + " | ".join(err[-3:]))
+        if any(w in (r.stderr or "") for w in ("Could not resolve", "Failed to fetch", "Temporary failure")):
+            raise RuntimeError("Can't reach the Xombie package server. Connect to Wi-Fi first (Hub > Wi-Fi).")
+        raise RuntimeError("Couldn't check for updates (" + (err[-1] if err else "apt failed") + ")")
+    pol = subprocess.run(["apt-cache", "policy", "xombie"], capture_output=True, text=True).stdout
+    inst = re.search(r"Installed:\s*(\S+)", pol)
+    cand = re.search(r"Candidate:\s*(\S+)", pol)
+    inst, cand = (inst.group(1) if inst else "0"), (cand.group(1) if cand else "0")
+    log(f"apt: installed {inst}, newest {cand}")
+    if cand not in ("(none)", inst) and subprocess.run(["dpkg", "--compare-versions", cand, "gt", inst]).returncode == 0:
+        return cand
+    return None
+
+
+def check_cli():
+    if apt_mode():
+        try:
+            v = apt_check()
+        except Exception as e:                  # noqa: BLE001
+            log(f"check: {e}")
+            return 0
+        if v:
+            print(v.split("-")[0].rsplit(".0", 1)[0] if v.endswith(".0") else v)
+        return 0
+    try:
+        version, _n, url, _name, _s = latest_release()
+    except Exception as e:                      # noqa: BLE001
+        log(f"check: {e}")
+        return 0
+    if url and vtuple(version) > vtuple(current_version()):
+        print(version)
+    return 0
+
+
+if len(sys.argv) > 1 and sys.argv[1] == "--check":
+    sys.exit(check_cli())
+
+import fcntl as _fcntl
+_lockf = open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "xombie-rise.lock"), "a")
+try:
+    _fcntl.flock(_lockf, _fcntl.LOCK_EX | _fcntl.LOCK_NB)
+except OSError:
+    sys.exit(0)          # already open: a second press of the tile does nothing
+
+import gi  # noqa: E402
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Gdk, GLib  # noqa: E402
+import cairo  # noqa: E402
+
+GLOW, DIM, TEXT, WARN, BAD = (0.45, 1.0, 0.75), (0.35, 0.6, 0.57), (0.88, 0.98, 0.95), (1.0, 0.8, 0.3), (1.0, 0.4, 0.35)
+
+
+class Rise(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="Xombie Rise")
+        self.set_decorated(False)
+        self.area = Gtk.DrawingArea()
+        self.area.connect("draw", self.draw)
+        self.add(self.area)
+        self.connect("key-press-event", self.on_key)
+        self.connect("delete-event", lambda *_: self.quit() or True)
+        self.state = "checking"      # checking | uptodate | available | error | downloading | ready | rising
+        self.message = "Checking GitHub for a newer Xombie..."
+        self.release = None
+        self.progress = 0.0
+        self.phase = 0.0
+        mon = Gdk.Display.get_default().get_monitor(0)
+        geo = mon.get_geometry() if mon else None
+        if geo:                                   # whole screen even before fullscreen kicks in
+            self.set_default_size(geo.width, geo.height)
+        self.fullscreen()
+        self.connect("map-event", lambda *_: self.fullscreen() or False)
+        self.show_all()
+        GLib.timeout_add(400, lambda: self.fullscreen() or self.present() or False)
+        GLib.timeout_add(1500, lambda: self.fullscreen() or False)
+        GLib.timeout_add(60, self.tick)
+        threading.Thread(target=self.check, daemon=True).start()
+
+    # -------------------------------------------------------------- work
+    def set(self, state, message):
+        def apply():
+            self.state, self.message = state, message
+            return False
+        GLib.idle_add(apply)
+
+    def check(self):
+        if apt_mode():
+            try:
+                v = apt_check()
+            except Exception as e:              # noqa: BLE001
+                log(f"check failed: {e}")
+                self.set("error", str(e))
+                return
+            if not v:
+                self.set("uptodate", f"You're on the newest Xombie ({current_version()}).")
+                return
+            notes = ""
+            try:
+                rel = latest_release()
+                notes = rel[1]
+            except Exception:                   # noqa: BLE001
+                pass
+            short = v[:-2] if v.endswith(".0") else v
+            self.release = (short, notes, "apt", "xombie", None)
+            self.set("available", f"Xombie {short} has risen!")
+            return
+        try:
+            rel = latest_release()
+        except Exception as e:                  # noqa: BLE001
+            log(f"check failed: {e}")
+            self.set("error", str(e))
+            return
+        self.release = rel
+        version, _notes, url, _name, _sums = rel
+        log(f"latest {version}, installed {current_version()}, asset {url}")
+        if not url:
+            self.set("error", f"Release {version} has no xombie-update file attached.")
+        elif vtuple(version) > vtuple(current_version()):
+            self.set("available", f"Xombie {version} has risen!")
+        else:
+            self.set("uptodate", f"You're on the newest Xombie ({current_version()}).")
+
+    def install_apt(self, version):
+        self.set("downloading", f"Digging up Xombie {version}...")
+        self.progress = 0.05
+        cmd = ["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "-q",
+               "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"] + \
+            APT_ONLY_XOMBIE + ["xombie"]
+        try:
+            p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            steps = 0
+            for line in p.stdout:
+                line = line.strip()
+                log("apt: " + line[:200])
+                if line.startswith(("Get:", "Unpacking", "Setting up")):
+                    steps += 1
+                    self.progress = min(0.95, 0.05 + steps * 0.07)
+            rc = p.wait(timeout=900)
+            if rc != 0:
+                raise RuntimeError("The upgrade didn't finish. Settings > Updates can repair it.")
+        except Exception as e:                  # noqa: BLE001
+            log(f"apt install failed: {e!r}")
+            self.set("error", str(e) if isinstance(e, RuntimeError) else "The upgrade failed. Try again.")
+            return
+        self.progress = 1.0
+        self.set("rising", f"Xombie {version} is installed. Restarting to finish...")
+        time.sleep(3)
+        subprocess.call(["sync"])
+        subprocess.call(["sudo", "-n", "systemctl", "reboot"])
+
+    def install(self):
+        version, _notes, url, name, sums_url = self.release
+        if url == "apt":
+            return self.install_apt(version)
+        self.set("downloading", f"Digging up Xombie {version}...")
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            fd, path = tempfile.mkstemp(prefix="xombie-rise-", suffix=".tar.gz")
+            h = hashlib.sha256()
+            with urllib.request.urlopen(req, timeout=30) as r, os.fdopen(fd, "wb") as out:
+                total = int(r.headers.get("Content-Length") or 0)
+                got = 0
+                while True:
+                    chunk = r.read(65536)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    h.update(chunk)
+                    got += len(chunk)
+                    if total:
+                        self.progress = got / total
+            digest = h.hexdigest()
+            log(f"downloaded {name} {got} bytes sha256 {digest}")
+            if sums_url:
+                sums = fetch(sums_url).decode("utf-8", "replace")
+                expected = None
+                for line in sums.splitlines():
+                    parts = line.split()
+                    if len(parts) >= 2 and parts[1].lstrip("*") == name:
+                        expected = parts[0].lower()
+                if expected and expected != digest:
+                    raise RuntimeError("The download is damaged (checksum mismatch). Try again.")
+                if expected is None:
+                    log("no checksum line for this file; continuing")
+            self.progress = 1.0
+            r = subprocess.run(["sudo", "-n", "/usr/sbin/xombie-desktop", "stage-update", path],
+                               capture_output=True, text=True, timeout=120)
+            log(f"stage-update rc {r.returncode} {r.stdout.strip()} {r.stderr.strip()}")
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+            if r.returncode != 0:
+                raise RuntimeError("Couldn't prepare the update: " + (r.stderr.strip() or r.stdout.strip() or "unknown error"))
+        except Exception as e:                  # noqa: BLE001
+            log(f"install failed: {e!r}")
+            self.set("error", str(e) if isinstance(e, RuntimeError) else "Download failed. Check Wi-Fi and try again.")
+            return
+        self.set("rising", f"Rising... restarting to install {version}. It restarts twice: leave it on.")
+        time.sleep(3)
+        subprocess.call(["sync"])
+        subprocess.call(["sudo", "-n", "systemctl", "reboot"])
+
+    # -------------------------------------------------------------- draw
+    def tick(self):
+        self.phase += 0.06
+        self.area.queue_draw()
+        return True
+
+    @staticmethod
+    def font(cr, face, size, bold=False):
+        cr.select_font_face(face, cairo.FONT_SLANT_NORMAL,
+                            cairo.FONT_WEIGHT_BOLD if bold else cairo.FONT_WEIGHT_NORMAL)
+        cr.set_font_size(size)
+
+    @staticmethod
+    def center(cr, text, cx, y):
+        e = cr.text_extents(text)
+        cr.move_to(cx - e.width / 2 - e.x_bearing, y)
+        cr.show_text(text)
+
+    def wrap(self, cr, text, width):
+        lines = []
+        for para in text.splitlines():
+            words, line = para.split(), ""
+            for w in words:
+                t = (line + " " + w).strip()
+                if cr.text_extents(t).width > width and line:
+                    lines.append(line)
+                    line = w
+                else:
+                    line = t
+            lines.append(line)
+        return lines
+
+    def draw(self, widget, cr):
+        w, h = widget.get_allocated_width(), widget.get_allocated_height()
+        s = min(w, h) / 720.0
+        cr.translate((w - 720 * s) / 2, (h - 720 * s) / 2)
+        cr.scale(s, s)
+        g = cairo.LinearGradient(0, 0, 0, 720)
+        g.add_color_stop_rgb(0, 0.02, 0.10, 0.11)
+        g.add_color_stop_rgb(1, 0.01, 0.03, 0.04)
+        cr.set_source(g)
+        cr.paint()
+
+        # a hand rising out of the grave; it climbs with the download
+        rise = {"checking": 0.15, "uptodate": 0.35, "available": 0.45, "error": 0.1,
+                "downloading": 0.45 + 0.45 * self.progress, "rising": 1.0}.get(self.state, 0.3)
+        self.draw_grave(cr, 360, 330, rise)
+
+        cr.set_source_rgb(*GLOW)
+        self.font(cr, "Creepster", 64)
+        self.center(cr, "RISE", 360, 84)
+        cr.set_source_rgb(*DIM)
+        self.font(cr, "DejaVu Sans", 16)
+        self.center(cr, f"Installed: Xombie {current_version()}", 360, 112)
+
+        color = {"error": BAD, "available": WARN, "rising": GLOW}.get(self.state, TEXT)
+        cr.set_source_rgb(*color)
+        self.font(cr, "Metamorphous", 26)
+        dots = "." * (int(self.phase * 3) % 4) if self.state in ("checking", "downloading") else ""
+        y = 448
+        for line in self.wrap(cr, self.message + dots, 640):
+            self.center(cr, line, 360, y)
+            y += 34
+
+        if self.state == "downloading":
+            cr.set_source_rgba(1, 1, 1, 0.08)
+            cr.rectangle(110, y, 500, 18)
+            cr.fill()
+            cr.set_source_rgb(*GLOW)
+            cr.rectangle(110, y, 500 * self.progress, 18)
+            cr.fill()
+            y += 40
+        if self.state == "available" and self.release and self.release[1]:
+            cr.set_source_rgb(*DIM)
+            self.font(cr, "DejaVu Sans", 15)
+            for line in self.wrap(cr, self.release[1], 620)[:6]:
+                cr.move_to(50, y)
+                cr.show_text(line)
+                y += 21
+
+        cr.set_source_rgb(*DIM)
+        self.font(cr, "DejaVu Sans", 16)
+        hint = {"available": "Enter / Call = install now      Q / Back = not now",
+                "error": "Enter = try again      Q / Back = home",
+                "uptodate": "Enter = check again      Q / Back = home",
+                "downloading": "Downloading... please wait",
+                "rising": "Restarting..."}.get(self.state, "Q / Back = home")
+        self.center(cr, hint, 360, 704)
+        return False
+
+    def draw_grave(self, cr, cx, ground, rise):
+        # mound
+        cr.set_source_rgb(0.06, 0.13, 0.12)
+        cr.new_path()
+        cr.move_to(cx - 220, ground + 70)
+        cr.curve_to(cx - 150, ground - 10, cx + 150, ground - 10, cx + 220, ground + 70)
+        cr.close_path()
+        cr.fill()
+        # tombstone
+        cr.set_source_rgb(0.18, 0.26, 0.26)
+        cr.new_path()
+        cr.move_to(cx + 70, ground + 10)
+        cr.line_to(cx + 70, ground - 120)
+        cr.arc(cx + 125, ground - 120, 55, 3.14159, 0)
+        cr.line_to(cx + 180, ground + 10)
+        cr.close_path()
+        cr.fill()
+        cr.set_source_rgb(0.08, 0.14, 0.14)
+        self.font(cr, "Metamorphous", 24)
+        self.center(cr, "R.I.P.", cx + 125, ground - 110)
+        self.font(cr, "Metamorphous", 15)
+        self.center(cr, "old", cx + 125, ground - 80)
+        self.center(cr, "version", cx + 125, ground - 62)
+        # hand, clipped by the ground line
+        cr.save()
+        cr.rectangle(0, 0, 720, ground + 25)
+        cr.clip()
+        wob = __import__("math").sin(self.phase * 2) * 3
+        top = ground + 25 - 190 * rise
+        cr.translate(cx - 70 + wob, top)
+        cr.set_source_rgb(0.55, 0.9, 0.35)
+        cr.new_path()
+        cr.rectangle(-22, 70, 44, 200)                    # arm
+        cr.fill()
+        cr.new_path()
+        cr.arc(0, 60, 34, 0, 6.2832)                       # palm
+        cr.fill()
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.set_line_width(14)
+        for fx, fy in ((-26, -2), (-9, -14), (9, -14), (26, -4)):
+            cr.new_path()
+            cr.move_to(fx * 0.8, 40)
+            cr.line_to(fx, fy + 4 * __import__("math").sin(self.phase * 3 + fx))
+            cr.stroke()
+        cr.new_path()
+        cr.move_to(-28, 70)
+        cr.line_to(-52, 40)
+        cr.stroke()
+        cr.restore()
+
+    # -------------------------------------------------------------- keys
+    def on_key(self, _w, ev):
+        k = ev.keyval
+        if self.state in ("downloading", "rising"):
+            return True
+        if k in (Gdk.KEY_q, Gdk.KEY_Q, Gdk.KEY_Escape, Gdk.KEY_BackSpace, Gdk.KEY_Super_L,
+                 Gdk.KEY_Super_R, Gdk.KEY_Menu, Gdk.KEY_HomePage):
+            self.quit()
+        elif k in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_Caps_Lock, Gdk.KEY_space):
+            if self.state == "available":
+                threading.Thread(target=self.install, daemon=True).start()
+            elif self.state in ("error", "uptodate"):
+                self.state, self.message = "checking", "Checking GitHub for a newer Xombie..."
+                threading.Thread(target=self.check, daemon=True).start()
+        return True
+
+    def quit(self):
+        log("quit")
+        try:
+            subprocess.Popen(["/usr/bin/xombie-hub"], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
+        Gtk.main_quit()
+
+
+Rise()
+Gtk.main()

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Xombie Hub
+Comment=Wi-Fi, themes, password and more
+Exec=/usr/bin/xombie-hub
+Icon=/usr/share/xombie/icons/hub.png
+Terminal=false
+Categories=Settings;System;

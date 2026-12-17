@@ -1,0 +1,15 @@
+[Unit]
+Description=Xombie OS: copy logs to the boot drive (xombie-logs folder)
+After=local-fs.target boot-firmware.mount
+RequiresMountsFor=/boot/firmware
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# the boot copy runs in the background at low priority so it never holds up the Hub
+ExecStart=-/bin/sh -c '(sleep 45; exec nice -n 19 ionice -c3 /usr/sbin/xombie-desktop collect-logs boot) >/dev/null 2>&1 &'
+ExecStop=-/usr/sbin/xombie-desktop collect-logs shutdown
+TimeoutSec=30
+
+[Install]
+WantedBy=multi-user.target

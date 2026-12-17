@@ -1,0 +1,9 @@
+[Unit]
+Description=Xombie OS: repair installs interrupted by a power cut
+After=local-fs.target xombie-update.service
+Before=lightdm.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/xombie-desktop repair
+TimeoutStartSec=600

@@ -1,0 +1,307 @@
+#!/bin/bash
+# Xombie OS system helper (root, via passwordless sudo).
+#   session-start        called when the desktop session starts
+#   exit                 session ended: log back in
+#   keys on <pid> | off  trackpad/keys bridge for a Cardputer app window
+#   wifi-on | wifi <ssid>  (password on stdin)
+#   install <file.deb>   install a Store package     remove <package>
+#   theme [name]         haunt theme (teal, moonlight, dusk)
+#   scale <factor>       text/UI size (1, 1.25, 1.5, 1.75, 2)
+set -u
+RUN=/run/xombie
+user=$(getent passwd 1000 | cut -d: -f1)
+uctl() { [ -n "$user" ] && systemctl --machine="$user@.host" --user "$@" 2>/dev/null; }
+export DEBIAN_FRONTEND=noninteractive LC_ALL=C
+case "${1:-}" in
+  session-start)
+    # The Hub owns the screen now: stop the boot compositor and the hidden M5 launcher,
+    # which otherwise keep drawing into the shared app screen and reading the keyboard.
+    # Everything here is fast and cannot block the Hub (autostart backgrounds this anyway).
+    rm -f "$RUN/graveyard"
+    mkdir -p "$RUN"; chmod 0777 "$RUN"
+    timeout 8 systemctl --no-block stop xombie-compositor.service 2>/dev/null
+    pkill -f xombie-compositor 2>/dev/null
+    pkill -f M5CardputerZero-APPLaunch 2>/dev/null
+    [ -e "$RUN/fb" ] || : > "$RUN/fb"
+    truncate -s 108800 "$RUN/fb"; chmod 0666 "$RUN/fb"     # one 320x170 frame; 0 bytes = apps crash
+    exit 0
+    ;;
+  desktop|browser|graveyard) ;;   # old names, kept so old shortcuts do nothing harmful
+  exit)
+    systemctl --no-block start xombie-return.service
+    ;;
+  _relogin)
+    printf '[Seat:*]\nautologin-user=%s\nautologin-session=rpd-labwc\nuser-session=rpd-labwc\n' "$user" \
+        > /etc/lightdm/lightdm.conf.d/99-xombie.conf
+    sleep 1
+    systemctl restart lightdm.service
+    ;;
+  keys)
+    systemctl stop 'xombie-keys@*.service' 2>/dev/null
+    if [ "${2:-}" = on ]; then
+        case "${3:-}" in ''|*[!0-9]*) exit 2 ;; esac
+        modprobe uinput 2>/dev/null
+        systemctl start "xombie-keys@$3.service"; rc=$?
+        mkdir -p /boot/firmware/xombie-logs
+        echo "$(date +%T) key bridge for app pid $3: start rc=$rc, state=$(systemctl is-active "xombie-keys@$3.service")" \
+            >> /boot/firmware/xombie-logs/keys.txt; sync
+    fi
+    ;;
+  repair)
+    # Every boot, before the desktop: make sure the user owns their home folder (if not, the Hub
+    # can't start and apps can't save settings), size the shared app screen, and finish any
+    # install a power cut interrupted.
+    if [ -n "$user" ]; then
+        h=$(getent passwd "$user" | cut -d: -f6)
+        # only walk the whole home folder when something in it is owned by someone else
+        if [ -d "$h" ] && [ -n "$(find "$h" -xdev -not -user "$user" -print -quit 2>/dev/null)" ]; then
+            chown -R "$user:$user" "$h" 2>/dev/null
+        fi
+    fi
+    # hide desktop extras Xombie doesn't use (on-screen keyboard, SSH keyring, password nag...)
+    if [ -n "$user" ] && [ -d "$h" ]; then
+        ad="$h/.config/autostart"; mkdir -p "$ad"
+        for d in squeekboard gnome-keyring-pkcs11 gnome-keyring-ssh xcompmgr pprompt autotouch; do
+            [ -e "/etc/xdg/autostart/$d.desktop" ] || continue
+            [ -e "$ad/$d.desktop" ] || printf '[Desktop Entry]\nType=Application\nName=%s\nHidden=true\n' "$d" > "$ad/$d.desktop"
+        done
+        # the user's own labwc files override ours: keep autostart and shortcuts in step with Xombie's
+        if [ -d "$h/.config/labwc" ]; then
+            for f in autostart rc.xml; do
+                cmp -s "/etc/xdg/labwc/$f" "$h/.config/labwc/$f" || cp -f "/etc/xdg/labwc/$f" "$h/.config/labwc/$f"
+            done
+        fi
+        chown -R "$user:$user" "$h/.config" 2>/dev/null
+    fi
+    # trimming services is slow (systemctl per unit): do it once per Xombie version, plus the
+    # cloud-init switch-off, which can only happen after the first boot has finished
+    stamp="/var/lib/xombie/trimmed-$(cat /etc/xombie-release 2>/dev/null)"
+    if [ -x /usr/lib/xombie/trim-system ] && { [ ! -e "$stamp" ] || [ ! -e /etc/cloud/cloud-init.disabled ]; }; then
+        mkdir -p /var/lib/xombie
+        /usr/lib/xombie/trim-system >> /var/log/xombie-repair.log 2>&1 && touch "$stamp"
+    fi
+    mkdir -p "$RUN"; chmod 0777 "$RUN"
+    [ -e "$RUN/fb" ] || : > "$RUN/fb"
+    truncate -s 108800 "$RUN/fb"; chmod 0666 "$RUN/fb"
+    {
+        echo "== $(date) repair check"
+        rm -f /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/cache/apt/archives/lock 2>/dev/null
+        if [ -n "$(ls /var/lib/dpkg/updates 2>/dev/null)" ] || dpkg --audit 2>/dev/null | grep -q .; then
+            echo "unfinished package work found, repairing"
+            dpkg --configure -a --force-confdef --force-confold
+        else
+            echo "nothing to repair"
+        fi
+    } >> /var/log/xombie-repair.log 2>&1
+    exit 0
+    ;;
+  power)
+    # Shut down / restart for the Hub. Asks systemd (PID 1) directly: going through logind
+    # ("systemctl poweroff") was refused with "Access denied" on this image.
+    act="${2:-poweroff}"
+    case "$act" in poweroff|reboot) ;; *) echo "usage: power poweroff|reboot" >&2; exit 2 ;; esac
+    plog=/boot/firmware/xombie-power.log
+    echo "== $(date) Hub asked to $act" >> "$plog" 2>/dev/null
+    sync
+    # background app installers (apt/compilers) are the usual reason a shutdown hangs
+    for u in raspyjack-provision.service apt-daily.service apt-daily-upgrade.service packagekit.service; do
+        systemctl is-active --quiet "$u" && { echo "stopping $u" >> "$plog"; timeout 10 systemctl stop "$u" >> "$plog" 2>&1; }
+    done
+    if systemctl start "$act.target" --job-mode=replace-irreversibly --no-block >> "$plog" 2>&1; then
+        echo "ok: systemd is going to $act" >> "$plog"; exit 0
+    fi
+    echo "start $act.target failed, trying systemctl -i $act" >> "$plog"
+    if systemctl -i "$act" >> "$plog" 2>&1; then exit 0; fi
+    echo "that failed too, forcing a clean $act" >> "$plog"
+    sync
+    systemctl --force "$act" >> "$plog" 2>&1
+    exit $?
+    ;;
+  stage-update)
+    # Rise (OTA): check a downloaded update and put it on the boot drive for the next boot.
+    src="${2:-}"
+    [ -f "$src" ] || { echo "no file"; exit 1; }
+    gzip -t "$src" 2>/dev/null || { echo "not a valid .tar.gz" >&2; exit 1; }
+    bad=$(tar -tzf "$src" 2>/dev/null | grep -E '^/|(^|/)\.\.(/|$)' | head -1)
+    [ -z "$bad" ] || { echo "refusing unsafe path in update: $bad" >&2; exit 1; }
+    tar -tzf "$src" >/dev/null 2>&1 || { echo "update archive is damaged" >&2; exit 1; }
+    cp -f "$src" /boot/firmware/xombie-update.tar.gz.part && \
+      mv -f /boot/firmware/xombie-update.tar.gz.part /boot/firmware/xombie-update.tar.gz || { echo "could not write to the boot drive" >&2; exit 1; }
+    sync
+    echo "== $(date) Rise staged $(basename "$src") for the next boot" >> /boot/firmware/xombie-update.log
+    echo staged
+    exit 0
+    ;;
+  apply-update)
+    # Update without reflashing: drop xombie-update.tar.gz on the card's boot drive (the one
+    # Windows shows when the card is in a PC). It is unpacked over the system on the next boot,
+    # then the device restarts once so everything starts fresh. Log: F:\xombie-update.log
+    f=/boot/firmware/xombie-update.tar.gz
+    [ -f "$f" ] || exit 0
+    {
+        echo "== $(date) applying $f"
+        if tar -xzf "$f" -C / --numeric-owner; then
+            [ -x /usr/lib/xombie/post-update ] && { /usr/lib/xombie/post-update; rm -f /usr/lib/xombie/post-update; }
+            mv -f "$f" "$f.applied" 2>/dev/null; echo "ok - restarting"
+        else
+            mv -f "$f" "$f.failed"; echo "FAILED"
+        fi
+    } 2>&1 | tee -a /var/log/xombie-update.log >> /boot/firmware/xombie-update.log
+    sync
+    # no daemon-reload here: during boot it can stall for minutes. A restart reloads everything.
+    [ -f "$f.applied" ] && systemctl --no-block reboot
+    exit 0
+    ;;
+  appfix)
+    # Apply the per-app display/input fix for one app (safe to run every launch; idempotent).
+    base=$(basename "${2:-}" .desktop)
+    [ -n "$base" ] && [ -x "/usr/lib/xombie/app-fixes/$base" ] && "/usr/lib/xombie/app-fixes/$base" || true
+    exit 0
+    ;;
+  appfix-all)
+    for fx in /usr/lib/xombie/app-fixes/*; do [ -x "$fx" ] && "$fx" || true; done
+    exit 0
+    ;;
+  measure)
+    # How heavy is the system? Memory, boot time and services, saved to the boot drive
+    # (xombie-logs\measure.txt) so before/after builds can be compared on a PC.
+    out=/boot/firmware/xombie-logs; mkdir -p "$out"
+    {
+        echo "== Xombie measure: $(date)   version $(cat /etc/xombie-release 2>/dev/null)   up $(cut -d' ' -f1 /proc/uptime)s"
+        echo "-- boot time"; systemd-analyze time 2>/dev/null
+        echo "-- desktop reached after"; systemd-analyze critical-chain graphical.target 2>/dev/null | sed -n 3,4p
+        echo "-- memory (MB)"; free -m
+        grep -E "^(MemTotal|MemAvailable|Cached|Shmem|SwapTotal|SwapFree|Zswap|Slab)" /proc/meminfo
+        echo "-- swap / zram"; swapon --show 2>/dev/null; zramctl 2>/dev/null
+        echo "-- biggest processes (RSS MB, name, user)"
+        ps -eo rss=,comm=,user= --sort=-rss | head -30 | awk '{printf "%7.1f  %-24s %s\n", $1/1024, $2, $3}'
+        echo "-- memory by program (RSS MB, count)"
+        ps -eo rss=,comm= | awk '{m[$2]+=$1; c[$2]++} END {for (k in m) printf "%7.1f  %3d  %s\n", m[k]/1024, c[k], k}' | sort -rn | head -25
+        echo "-- slowest services at boot"; systemd-analyze blame 2>/dev/null | head -40
+        echo "-- running services ($(systemctl list-units --type=service --state=running --no-legend | wc -l))"
+        systemctl list-units --type=service --state=running --no-legend --plain 2>/dev/null | awk '{print "  " $1}'
+        echo "-- enabled at boot ($(systemctl list-unit-files --state=enabled --no-legend | wc -l))"
+        systemctl list-unit-files --state=enabled --no-legend --plain 2>/dev/null | awk '{print "  " $1}'
+        echo "-- user session processes"; ps -u 1000 -o pid=,rss=,comm= 2>/dev/null | awk '{printf "  %6s %6.1f MB  %s\n", $1, $2/1024, $3}'
+        echo "-- load / temperature"; cat /proc/loadavg; vcgencmd measure_temp 2>/dev/null || cat /sys/class/thermal/thermal_zone0/temp
+        echo "-- disk"; df -h / /boot/firmware 2>/dev/null
+        echo "-- packages installed: $(dpkg-query -f '.\n' -W 2>/dev/null | wc -l)"
+    } > "$out/measure.txt" 2>&1
+    sync
+    exit 0
+    ;;
+  collect-logs)
+    # Copy logs to the boot drive so they can be read on a PC (F:\xombie-logs\).
+    out=/boot/firmware/xombie-logs; mkdir -p "$out"
+    h=$(getent passwd 1000 | cut -d: -f6)
+    tag=${2:-now}
+    {
+        echo "== collected at $tag: $(date)"
+        echo "-- autostart breadcrumb"; cat /run/user/1000/xombie-autostart.log "$h/.cache/xombie-autostart.log" 2>/dev/null
+        echo "-- home owner: $(stat -c '%U:%G %a' "$h" 2>/dev/null)   /run/xombie/fb size: $(stat -c %s /run/xombie/fb 2>/dev/null)"
+        echo "-- xombie-shell log (last 60)"; tail -n 60 "$h/.cache/xombie-shell.log" 2>/dev/null
+        echo "-- hub log (last 150 lines)"; tail -n 150 "$h/.cache/xombie-hub.log" 2>/dev/null
+        echo "-- app runner log (last 150)"; tail -n 150 "$h/.cache/xombie-run.log" 2>/dev/null
+        echo "-- app output (last 200 lines)"; tail -n 200 "$h/.cache/xombie-apps-output.log" 2>/dev/null
+        echo "-- zombie app log (last 40)"; tail -n 40 "$h/.cache/xombie-zombie.log" 2>/dev/null
+        echo "-- ghost analyzer log (last 40)"; tail -n 40 "$h/.cache/xombie-ghost.log" 2>/dev/null
+        echo "-- rise (OTA) log (last 40)"; tail -n 40 "$h/.cache/xombie-rise.log" 2>/dev/null
+        echo "-- installed Cardputer apps"; ls /usr/share/APPLaunch/applications/ 2>/dev/null
+        echo "-- slow or failed services this boot"; systemctl --failed --no-legend 2>/dev/null; systemd-analyze blame 2>/dev/null | head -12
+        echo "-- what holds up the desktop"; systemd-analyze critical-chain lightdm.service 2>/dev/null | head -20
+        for u in $(systemctl list-units --all --no-legend --plain 'raspyjack*' 2>/dev/null | awk '{print $1}'); do
+            echo "-- $u: $(systemctl is-active "$u") / enabled: $(systemctl is-enabled "$u" 2>/dev/null)"
+            systemctl cat "$u" 2>/dev/null | grep -E "^(Description|Before|After|WantedBy|RequiredBy|ExecStart|Type|TimeoutStartSec)=" | head -12
+            journalctl -b -u "$u" --no-pager 2>/dev/null | tail -n 60
+        done
+        echo "-- install log (last 80)"; tail -n 80 /var/log/xombie-install.log 2>/dev/null
+        echo "-- lightdm (last 40)"; tail -n 40 /var/log/lightdm/lightdm.log 2>/dev/null
+        echo "-- session errors (last 40)"; tail -n 40 "$h/.xsession-errors" 2>/dev/null
+        if [ "$tag" = shutdown ]; then
+            echo "-- journal warnings this boot (last 120)"
+            journalctl -b -p warning --no-pager 2>/dev/null | tail -n 120
+        fi
+    } > "$out/$tag.txt" 2>&1
+    sync
+    exit 0
+    ;;
+  wifi-on)
+    cc=$(cat /var/lib/xombie/country 2>/dev/null); case "$cc" in [A-Z][A-Z]) ;; *) cc=US ;; esac
+    rfkill unblock wlan 2>/dev/null; rfkill unblock wifi 2>/dev/null
+    iw reg set "$cc" 2>/dev/null
+    nmcli radio wifi on 2>/dev/null
+    exit 0
+    ;;
+  wifi)
+    ssid="${2:-}"; [ -n "$ssid" ] || exit 2
+    IFS= read -r pw || true
+    rfkill unblock wlan 2>/dev/null; nmcli radio wifi on 2>/dev/null
+    nmcli connection delete id "$ssid" >/dev/null 2>&1
+    if [ -n "$pw" ]; then nmcli --wait 45 device wifi connect "$ssid" password "$pw"
+    else nmcli --wait 45 device wifi connect "$ssid"; fi
+    ;;
+  install)
+    # Install a Store package and automatically pull in whatever it depends on.
+    # Everything is logged so a failure says exactly what was missing, never a silent break.
+    deb=$(readlink -f -- "${2:-}") || exit 2
+    case "$deb" in /home/*/.cache/xombie/store/*.deb) ;; *) echo "not a Store package: $deb" >&2; exit 2 ;; esac
+    [ -f "$deb" ] || { echo "package file not found: $deb" >&2; exit 2; }
+    log=/var/log/xombie-install.log
+    pkg=$(dpkg-deb -f "$deb" Package 2>/dev/null || basename "$deb" .deb)
+    {
+        echo "== $(date) installing $pkg from $(basename "$deb")"
+        # Refresh package lists if they are missing or more than a day old, so dependencies resolve.
+        lists=/var/lib/apt/lists
+        if [ -z "$(ls -A "$lists"/*_Packages 2>/dev/null)" ] || \
+           [ -n "$(find "$lists" -maxdepth 1 -name '*_Packages' -mtime +1 2>/dev/null)" ]; then
+            echo "-- refreshing package lists"
+            apt-get update || echo "   (apt-get update failed; will try the install anyway)"
+        fi
+        cp -f -- "$deb" /var/cache/apt/archives/xombie-store.deb && chmod 644 /var/cache/apt/archives/xombie-store.deb
+        ok=1
+        # apt resolves and installs the .deb's dependencies from the repos.
+        if apt-get install -y --allow-downgrades --no-install-recommends \
+               /var/cache/apt/archives/xombie-store.deb; then
+            ok=0
+        else
+            echo "-- first attempt failed; refreshing lists and fixing dependencies"
+            apt-get update || true
+            apt-get -y --fix-broken install || true
+            if apt-get install -y --allow-downgrades --no-install-recommends \
+                   /var/cache/apt/archives/xombie-store.deb; then
+                ok=0
+            fi
+        fi
+        rm -f /var/cache/apt/archives/xombie-store.deb
+        # Verify it is really installed and configured.
+        if [ "$ok" = 0 ] && dpkg -s "$pkg" 2>/dev/null | grep -q "^Status: install ok installed"; then
+            echo "RESULT: $pkg installed OK"
+            for fx in /usr/lib/xombie/app-fixes/*; do [ -x "$fx" ] && "$fx" >/dev/null 2>&1 || true; done
+        else
+            ok=1
+            echo "RESULT: $pkg did NOT install. Most likely a missing dependency the repos don't have,"
+            echo "        or no internet. See the apt output just above for the exact package."
+            dpkg -s "$pkg" 2>/dev/null | grep -i "^Status:" || true
+        fi
+        exit $ok
+    } 2>&1 | tee -a "$log"
+    exit "${PIPESTATUS[0]}"
+    ;;
+  remove)
+    [[ "${2:-}" =~ ^[a-z0-9][a-z0-9+.-]+$ ]] || exit 2
+    apt-get remove -y "$2"
+    ;;
+  theme)
+    themes=(teal moonlight dusk)
+    cur=$(cat /var/lib/xombie/theme 2>/dev/null || echo teal)
+    next=teal
+    for i in 0 1 2; do [ "${themes[$i]}" = "$cur" ] && next=${themes[$(( (i + 1) % 3 ))]}; done
+    case "${2:-}" in teal|moonlight|dusk) next=$2 ;; esac
+    echo "$next" > /var/lib/xombie/theme
+    ln -sfn "/usr/share/xombie/themes/$next/wallpaper.png" /var/lib/xombie/wallpaper.png
+    ;;
+  scale)
+    case "${2:-}" in 1|1.25|1.5|1.75|2) echo "$2" > /var/lib/xombie/scale ;; *) exit 2 ;; esac
+    ;;
+  *) echo "usage: xombie-desktop keys|install|remove|theme|scale ..." >&2; exit 2 ;;
+esac

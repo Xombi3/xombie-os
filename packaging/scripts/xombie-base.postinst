@@ -1,0 +1,51 @@
+#!/bin/sh
+# Xombie OS system setup. Safe to run again (every upgrade runs it).
+# Never reloads or restarts systemd while the machine is still booting: that once stalled
+# boot for minutes. Units are enabled with --no-reload and picked up at the next boot.
+set -e
+[ "$1" = configure ] || exit 0
+
+user=$(getent passwd 1000 | cut -d: -f1 || true)
+
+# --- environment the Cardputer apps and the cursor theme expect
+touch /etc/environment
+for kv in LV_LINUX_FBDEV_DEVICE=/dev/fb_lcd LV_LINUX_KEYBOARD_DEVICE=/dev/input/xombie-kbd \
+          XCURSOR_THEME=Xombie XCURSOR_SIZE=32; do
+    grep -q "^${kv%%=*}=" /etc/environment || echo "$kv" >> /etc/environment
+done
+
+# --- remembered settings (only defaults; never overwrite the user's choices)
+mkdir -p /var/lib/xombie
+[ -s /var/lib/xombie/country ] || echo US > /var/lib/xombie/country
+[ -s /var/lib/xombie/scale ]   || echo 1.5 > /var/lib/xombie/scale
+[ -s /var/lib/xombie/theme ]   || echo teal > /var/lib/xombie/theme
+
+# --- straight into the Hub: autologin as the first user, stock Wayland session
+if [ -f /etc/lightdm/lightdm.conf ] && [ -n "$user" ]; then
+    sed -i -E "s/^#?autologin-user=.*/autologin-user=$user/; s/^#?autologin-session=.*/autologin-session=rpd-labwc/" \
+        /etc/lightdm/lightdm.conf
+fi
+
+# --- leftovers from the stock first boot
+rm -f /etc/lightdm/lightdm.conf.d/99-cardputerzero-firstboot.conf \
+      /etc/modprobe.d/rfkill_default.conf \
+      /var/lib/LaunchWizard/run-keyboard-guide \
+      /etc/systemd/system/multi-user.target.wants/LaunchWizard.service
+
+# --- US keyboard layout, file manager opens programs without asking
+[ -f /etc/default/keyboard ] && sed -i -E 's/^XKBLAYOUT=.*/XKBLAYOUT="us"/' /etc/default/keyboard
+if [ -f /etc/xdg/libfm/libfm.conf ] && ! grep -q quick_exec /etc/xdg/libfm/libfm.conf; then
+    sed -i 's/^\[config\]$/[config]\nquick_exec=1/' /etc/xdg/libfm/libfm.conf
+fi
+
+# --- Xombie services
+systemctl --no-reload enable xombie-update.service xombie-repair.service xombie-net.service \
+    xombie-logs.service xombie-appfix.service xombie-measure.timer >/dev/null 2>&1 || true
+systemctl --no-reload enable xombie-compositor.service >/dev/null 2>&1 || true
+
+# --- if the system is up and running (an upgrade from Rise), let systemd see the new units now
+state=$(systemctl is-system-running 2>/dev/null || true)
+case "$state" in
+    running|degraded) systemctl daemon-reload >/dev/null 2>&1 || true ;;
+esac
+exit 0

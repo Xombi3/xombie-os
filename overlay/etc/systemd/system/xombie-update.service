@@ -1,0 +1,12 @@
+[Unit]
+Description=Xombie OS: apply an update dropped on the boot drive
+After=local-fs.target
+Before=lightdm.service xombie-net.service
+ConditionPathExists=/boot/firmware/xombie-update.tar.gz
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/xombie-desktop apply-update
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Crypt Desktop
+Exec=/usr/bin/xombie-open-desktop
+Terminal=false
+Icon=share/images/xombie_desktop.png
+Type=Application

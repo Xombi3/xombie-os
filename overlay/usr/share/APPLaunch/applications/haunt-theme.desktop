@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Haunt Theme
+Exec=/usr/bin/xombie-next-theme
+Terminal=false
+Icon=share/images/xombie_theme.png
+Type=Application

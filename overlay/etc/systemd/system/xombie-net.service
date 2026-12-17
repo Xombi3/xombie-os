@@ -1,0 +1,9 @@
+[Unit]
+Description=Xombie OS: switch Wi-Fi on (the base image ships with radios blocked)
+After=NetworkManager.service systemd-rfkill.service
+Wants=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/xombie-desktop wifi-on
+RemainAfterExit=yes

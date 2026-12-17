@@ -1,0 +1,16 @@
+#!/bin/bash
+# Wayland session started by lightdm (autologin).
+export XCURSOR_THEME=Xombie XCURSOR_SIZE=32 GTK_THEME=PiXonyx
+sudo -n /usr/sbin/xombie-desktop session-start
+# keep the hidden Cardputer launcher from reading the keyboard while the desktop runs
+( for i in $(seq 40); do sleep 3; systemctl --user is-active -q APPLaunch.service && systemctl --user stop APPLaunch.service; done ) &
+mode=$(cat /run/xombie/session-mode 2>/dev/null || echo desktop)
+if [ "$mode" = browser ]; then
+    [ -f /usr/bin/setup_env ] && . /usr/bin/setup_env
+    export WLR_DRM_FORCE_LIBLIFTOFF=1
+    labwc -m -S /usr/bin/xombie-browser
+else
+    /usr/bin/labwc-pi
+fi
+# leaving the session (closing the browser / logging out) goes to the graveyard
+sudo -n /usr/sbin/xombie-desktop exit

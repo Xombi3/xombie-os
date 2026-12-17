@@ -1,0 +1,41 @@
+#!/bin/bash
+# Xombie OS system summary (like neofetch), with the hand-from-the-grave logo.
+G=$'\e[1;32m'; T=$'\e[0;36m'; D=$'\e[0;90m'; W=$'\e[1;37m'; N=$'\e[0m'
+. /etc/os-release 2>/dev/null
+up=$(awk '{s=int($1); d=int(s/86400); h=int(s%86400/3600); m=int(s%3600/60);
+      if (d) printf "%dd ", d; if (h) printf "%dh ", h; printf "%dm", m}' /proc/uptime)
+mem=$(free -m | awk '/^Mem:/ {printf "%d / %d MB", $3, $2}')
+swp=$(free -m | awk '/^Swap:/ {if ($2>0) printf "%d / %d MB", $3, $2; else print "none"}')
+disk=$(df -h / | awk 'NR==2 {print $3 " / " $2 " (" $5 ")"}')
+temp=$(awk '{printf "%.1f°C", $1/1000}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null)
+cpu=$(awk -F: '/^Model/ {gsub(/^ /,"",$2); print $2; exit}' /proc/cpuinfo)
+ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+ssid=$(nmcli -t -f active,ssid dev wifi 2>/dev/null | awk -F: '$1=="yes"{print $2; exit}')
+pk=$(dpkg-query -f '.\n' -W 2>/dev/null | wc -l)
+logo=(
+"${G}      _    _      ${N}"
+"${G}     | |  | |  _  ${N}"
+"${G}  _  | |  | | | | ${N}"
+"${G} | |_| |__| |_| | ${N}"
+"${G}  \\           _/ ${N}"
+"${G}   \\_________/   ${N}"
+"${D} ~~~~~~|${G}#${D}|~~~~~~ ${N}"
+"${D}  R.I.P. ${T}old OS${N}  "
+"${D}  ____________   ${N}"
+)
+info=(
+"${W}$(whoami)${N}@${W}$(hostname)${N}"
+"${D}------------------${N}"
+"${G}OS${N}      ${PRETTY_NAME:-Xombie OS}"
+"${G}Kernel${N}  $(uname -r)"
+"${G}Device${N}  ${cpu:-HackberryPi Zero}"
+"${G}Uptime${N}  $up"
+"${G}Memory${N}  $mem   ${D}swap $swp${N}"
+"${G}Disk${N}    $disk"
+"${G}Temp${N}    ${temp:-?}   ${G}Pkgs${N} $pk"
+"${G}Net${N}     ${ssid:-offline}${ip:+  ($ip)}"
+)
+n=${#info[@]}; [ ${#logo[@]} -gt $n ] && n=${#logo[@]}
+echo
+for ((i = 0; i < n; i++)); do printf "%s  %s\n" "${logo[$i]:-                  }" "${info[$i]}"; done
+echo

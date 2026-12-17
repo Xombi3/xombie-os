@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Xombie
+Comment=Xombie OS browser / crypt desktop session
+Exec=/usr/bin/xombie-session

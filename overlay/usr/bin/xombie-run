@@ -1,0 +1,502 @@
+#!/usr/bin/env python3
+"""xombie-run: run a CardputerZero app as a full-screen window inside Xombie OS.
+
+CardputerZero apps draw to a 320x170 framebuffer (redirected by libxombie-fbshim
+to /run/xombie/fb) and read the keyboard from /dev/input/xombie-kbd. This window
+shows that framebuffer scaled to the full width of the screen and starts the
+"Xombie Keys" bridge (W A S D = arrows, Alt+Space toggles typing, trackpad works too).
+
+  xombie-run launcher            the M5 launcher (APPLaunch)
+  xombie-run store               the CardputerZero Store
+  xombie-run <name>.desktop      an app from /usr/share/APPLaunch/applications
+
+Every downloaded app is handled automatically:
+  * if it draws to the screen  -> shown full-screen
+  * if it only prints text     -> its output is shown on screen (no blank wait)
+  * if it cannot run here       -> a clear message + its log, never a silent hang
+MENU key = home (handled by the compositor, always works).  Alt+F = fit/fill.
+"""
+import mmap
+import os
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import collections
+
+import cairo
+import gi
+
+gi.require_foreign("cairo")
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+
+FB = "/run/xombie/fb"
+W, H = 320, 170
+SIZE = W * H * 2
+ZERO = bytes(SIZE)
+APPDIR = "/usr/share/APPLaunch"
+KBD = "/dev/input/xombie-kbd"
+HELPER = ["sudo", "-n", "/usr/sbin/xombie-desktop"]
+MODE_FILE = "/run/xombie/keys-mode"
+HINTS = {"move": "WASD/trackpad move  |  Call/Enter = OK  |  TAP BACK 3x (or hold) = HOME",
+         "type": "TYPING: all keys type letters  |  Alt+Space = back to WASD  |  MENU = HOME",
+         "log":  "This app isn't drawing to the screen  |  MENU = HOME  |  T = hide log"}
+FILL_FILE = os.path.expanduser("~/.config/xombie/fit")   # exists = keep the app's wide shape
+
+# How long to wait for a graphical app to draw its first frame before we assume
+# it is not a framebuffer app and start showing its text output / an explanation.
+DRAW_GRACE = 12.0        # seconds of a blank screen before we surface the log
+LOG_LINES = 14           # lines of the app's output kept and shown on screen
+APPLOG = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "xombie-applog")
+RUNLOG = os.path.expanduser("~/.cache/xombie-run.log")
+OUTLOG = os.path.expanduser("~/.cache/xombie-apps-output.log")     # survives shutdown (runtime dir does not)
+
+
+def outlog(lines):
+    try:
+        if os.path.exists(OUTLOG) and os.path.getsize(OUTLOG) > 400_000:
+            keep = open(OUTLOG, "rb").read()[-200_000:]
+            open(OUTLOG, "wb").write(keep)
+        with open(OUTLOG, "a") as fh:
+            for ln in lines:
+                fh.write(time.strftime("%F %T ") + ln[:300] + "\n")
+    except OSError:
+        pass
+
+
+def descendants(root):
+    """{pid: cmdline} of every process started (directly or not) by root."""
+    kids, cmds = {}, {}
+    for d in os.listdir("/proc"):
+        if not d.isdigit():
+            continue
+        try:
+            stat = open(f"/proc/{d}/stat").read()
+            ppid = int(stat[stat.rindex(")") + 2:].split()[1])
+            kids.setdefault(ppid, []).append(int(d))
+        except (OSError, ValueError):
+            continue
+    out, todo = {}, [root]
+    while todo:
+        for k in kids.get(todo.pop(), []):
+            try:
+                cmd = open(f"/proc/{k}/cmdline", "rb").read().replace(b"\0", b" ").decode("utf-8", "replace").strip()
+            except OSError:
+                continue
+            out[k] = cmd
+            todo.append(k)
+    return out
+
+
+def runlog(*parts):
+    try:
+        os.makedirs(os.path.dirname(RUNLOG), exist_ok=True)
+        with open(RUNLOG, "a") as fh:
+            fh.write(time.strftime("%F %T ") + " ".join(str(p) for p in parts) + "\n")
+    except OSError:
+        pass
+
+
+def resolve(target):
+    """Return (title, argv) for the thing to run."""
+    if target == "launcher":
+        return "M5 Launcher", [f"{APPDIR}/bin/M5CardputerZero-APPLaunch"]
+    if target == "store":
+        return "Store", [f"{APPDIR}/bin/M5CardputerZero-AppStore"]
+    path = os.path.join(APPDIR, "applications", os.path.basename(target))
+    name, exe = os.path.basename(target), None
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            if line.startswith("Name=") and name == os.path.basename(target):
+                name = line[5:].strip()
+            elif line.startswith("Exec=") and exe is None:
+                exe = line[5:].strip()
+    if not exe:
+        raise SystemExit(f"{path}: no Exec line")
+    argv = [a for a in shlex.split(exe) if not (len(a) == 2 and a[0] == "%")]
+    return name, argv
+
+
+class Viewer(Gtk.Window):
+    def __init__(self, title, argv):
+        super().__init__(title=title)
+        self.title_text = title
+        self.argv, self.child, self.closing = argv, None, False
+        self.set_default_size(480, 480)
+        self.fullscreen()
+        self.set_app_paintable(True)
+        self.message = f"Starting {title}..."
+        self.mode = "move"
+        self.prev_mode = "move"
+        self.fill = not os.path.exists(FILL_FILE)
+        self.drawn = False               # have we ever seen a non-blank frame?
+        self.show_log = False            # is the log overlay up?
+        self.logtail = collections.deque(maxlen=LOG_LINES)
+        self.logf = None
+
+        # shared 320x170 RGB565 screen
+        fd = os.open(FB, os.O_RDWR | os.O_CREAT, 0o666)
+        if os.fstat(fd).st_size != SIZE:
+            os.ftruncate(fd, SIZE)
+        self.map = mmap.mmap(fd, SIZE)
+        os.close(fd)
+        self.map[:] = ZERO
+        stride = cairo.ImageSurface.format_stride_for_width(cairo.FORMAT_RGB16_565, W)
+        self.buf = bytearray(stride * H)
+        self.stride = stride
+        self.surface = cairo.ImageSurface.create_for_data(self.buf, cairo.FORMAT_RGB16_565, W, H, stride)
+        self.last = None
+        self.wall = None
+        try:
+            self.wall = cairo.ImageSurface.create_from_png("/var/lib/xombie/wallpaper.png")
+        except Exception:  # noqa: BLE001 - wallpaper is decoration only
+            pass
+
+        area = Gtk.DrawingArea()
+        area.connect("draw", self.on_draw)
+        self.add(area)
+        self.area = area
+        self.connect("destroy", self.on_destroy)
+        # no mouse inside Cardputer apps: hide the pointer while this window is up
+        self.connect("realize", lambda w: w.get_window().set_cursor(
+            Gdk.Cursor.new_for_display(w.get_display(), Gdk.CursorType.BLANK_CURSOR)))
+        self.connect("key-press-event", self.on_key)          # app keys go to the app through evdev
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, self.quit)
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, self.quit)
+        GLib.idle_add(self.start)
+
+    def start(self):
+        subprocess.call(HELPER + ["appfix", sys.argv[1]])
+        rc = subprocess.call(HELPER + ["keys", "on", str(os.getpid())])
+        runlog("key bridge start rc", rc)
+        for _ in range(50):
+            if os.path.exists(KBD):
+                break
+            time.sleep(0.1)
+        # the M5 launcher hands these to every app it starts; apps fall back to the real panel without them
+        env = dict(os.environ, LV_LINUX_FBDEV_DEVICE="/dev/fb_lcd", LV_LINUX_KEYBOARD_DEVICE=KBD,
+                   APPLAUNCH_LINUX_FBDEV_DEVICE="/dev/fb_lcd", APPLAUNCH_LINUX_KEYBOARD_DEVICE=KBD,
+                   RJ_FB_DEVICE=FB, RJ_KEYBOARD_DEVICE=KBD, RJ_GPIO_BACKEND="evdev",
+                   RJ_FRAME_MIRROR="0", RJ_CARDPUTER_FRAME_ENABLED="0",
+                   PYTHONUNBUFFERED="1", TERM="dumb")
+        env["PATH"] = env.get("PATH", "/usr/bin:/bin") + ":/usr/sbin:/sbin"
+        # capture the app's own output so a non-graphical or failing app is never a silent hang
+        try:
+            self.logf = open(APPLOG, "wb", buffering=0)          # truncate, then the app appends
+            self.logf.close()
+            self.logf = open(APPLOG, "ab", buffering=0)
+        except OSError:
+            self.logf = None
+        try:
+            self.child = subprocess.Popen(
+                self.argv, cwd=APPDIR, env=env, start_new_session=True,
+                stdout=(self.logf or subprocess.DEVNULL),
+                stderr=subprocess.STDOUT)
+        except OSError as err:
+            self.message = f"Could not start: {err}"
+            self.area.queue_draw()
+            GLib.timeout_add(5000, self.quit)
+            return False
+        self.started = time.time()
+        runlog("started", self.title_text, "pid", self.child.pid, "argv", " ".join(self.argv))
+        GLib.timeout_add(50, self.tick)
+        GLib.timeout_add(500, self.read_log)
+        return False
+
+    def read_log(self):
+        """Pull new text the app has printed into the on-screen log tail."""
+        if self.closing or not self.logf:
+            return False
+        try:
+            with open(APPLOG, "rb") as fh:
+                data = fh.read()[-16384:].decode("utf-8", "replace")
+        except OSError:
+            return not self.closing
+        lines = [ln for ln in data.splitlines() if ln.strip()]
+        seen = getattr(self, "out_seen", 0)
+        if len(lines) > seen:
+            outlog([f"[{self.title_text}] {ln}" for ln in lines[seen:]])
+        self.out_seen = len(lines)
+        self.track_children()
+        if lines:
+            self.logtail.clear()
+            self.logtail.extend(lines[-LOG_LINES:])
+            if self.show_log:
+                self.area.queue_draw()
+        return not self.closing
+
+    def track_children(self):
+        """Log every app the running program starts on its own (e.g. 'Open' inside the Store)."""
+        if not self.child or self.child.poll() is not None:
+            return
+        now = time.time()
+        cur = {pid: cmd for pid, cmd in descendants(self.child.pid).items() if cmd}
+        known = getattr(self, "kids", {})
+        for pid, cmd in cur.items():
+            if pid not in known:
+                runlog(f"started inside {self.title_text}: pid {pid}: {cmd[:200]}")
+                known[pid] = (cmd, now)
+        for pid in [p for p in known if p not in cur]:
+            cmd, t0 = known.pop(pid)
+            runlog(f"ended inside {self.title_text}: pid {pid} after {now - t0:.0f}s: {cmd[:120]}")
+        self.kids = known
+
+    def tick(self):
+        if self.closing:
+            return False
+        if self.child.poll() is not None:
+            # app finished or crashed: show what it said, then go home
+            self.read_log()
+            rc = self.child.returncode
+            runlog("exited", self.title_text, "rc", rc, "drew", self.drawn, "| last output:",
+                   " / ".join(list(self.logtail)[-3:]))
+            if self.drawn:
+                self.quit()
+                return False
+            if self.logtail:
+                self.message = f"{self.title_text} stopped (exit {rc}). What it reported:"
+                self.show_log = True
+                self.set_mode("log")
+            else:
+                self.message = f"{self.title_text} closed without drawing anything (exit {rc})."
+            self.area.queue_draw()
+            GLib.timeout_add(9000, self.quit)
+            return False
+        try:
+            mode = open(MODE_FILE).read().strip()
+        except OSError:
+            mode = "move"
+        if not self.show_log and mode != self.mode and mode in ("move", "type"):
+            self.set_mode(mode)
+        data = self.map[:SIZE]
+        if data != self.last:
+            self.last = data
+            if data != ZERO:
+                self.drawn = True
+                if self.show_log:            # a frame arrived: drop the log overlay, show the app
+                    self.show_log = False
+                    self.set_mode(self.prev_mode if self.prev_mode != "log" else "move")
+            if self.stride == W * 2:
+                self.buf[:] = data
+            else:
+                for y in range(H):
+                    self.buf[y * self.stride:y * self.stride + W * 2] = data[y * W * 2:(y + 1) * W * 2]
+            self.surface.mark_dirty()
+            self.area.queue_draw()
+        # watchdog: nothing on screen after the grace period -> surface the log automatically
+        if (not self.drawn and not self.show_log
+                and time.time() - self.started > DRAW_GRACE):
+            self.show_log = True
+            self.set_mode("log")
+            runlog("watchdog: no frame after", DRAW_GRACE, "s:", self.title_text)
+            self.message = (f"{self.title_text} hasn't drawn to the screen." if not self.logtail
+                            else f"{self.title_text} is running but not drawing. Its output:")
+            self.area.queue_draw()
+        return True
+
+    def set_mode(self, mode):
+        if mode not in HINTS:
+            return
+        if self.mode != "log":
+            self.prev_mode = self.mode
+        self.mode = mode
+        self.area.queue_draw()
+
+    def on_key(self, _w, event):
+        # second, independent way home (the key bridge does the same at the hardware level)
+        if event.keyval in (Gdk.KEY_Super_L, Gdk.KEY_Super_R, Gdk.KEY_Menu, Gdk.KEY_HomePage):
+            self.quit()
+            return True
+        if event.keyval in (Gdk.KEY_Escape, Gdk.KEY_BackSpace):     # HackberryPi Back key = BackSpace
+            now = time.time()
+            self.esc_taps = [t for t in getattr(self, "esc_taps", []) if now - t < 1.2] + [now]
+            if len(self.esc_taps) >= 3:
+                runlog("home via Back x3 (window)")
+                self.quit()
+                return True
+        elif event.keyval in (Gdk.KEY_t, Gdk.KEY_T) and not (event.state & Gdk.ModifierType.MOD1_MASK):
+            # T: show/hide the app's text output (works whether it hung or is a CLI tool)
+            self.show_log = not self.show_log
+            self.set_mode("log" if self.show_log else (self.prev_mode if self.prev_mode != "log" else "move"))
+        elif event.keyval in (Gdk.KEY_f, Gdk.KEY_F) and event.state & Gdk.ModifierType.MOD1_MASK:
+            self.fill = not self.fill
+            try:
+                if self.fill:
+                    os.remove(FILL_FILE)
+                else:
+                    os.makedirs(os.path.dirname(FILL_FILE), exist_ok=True)
+                    open(FILL_FILE, "w").close()
+            except OSError:
+                pass
+            self.area.queue_draw()
+        return True
+
+    def on_draw(self, _w, cr):
+        aw, ah = self.area.get_allocated_width(), self.area.get_allocated_height()
+        cr.set_source_rgb(0.02, 0.08, 0.08)
+        cr.paint()
+        if self.wall:
+            s = max(aw / self.wall.get_width(), ah / self.wall.get_height())
+            cr.save()
+            cr.scale(s, s)
+            cr.set_source_surface(self.wall, 0, 0)
+            cr.paint_with_alpha(0.55)
+            cr.restore()
+        scale = min(aw / W, (ah - 22) / H)
+        sx, sy = (aw / W, (ah - 22) / H) if self.fill else (scale, scale)
+        ox, oy = (aw - W * sx) / 2, (ah - 22 - H * sy) / 2
+        cr.set_source_rgb(0, 0, 0)
+        cr.rectangle(ox, oy, W * sx, H * sy)
+        cr.fill()
+        if self.drawn and not self.show_log and self.last is not None and self.last != ZERO:
+            cr.save()
+            cr.translate(ox, oy)
+            cr.scale(sx, sy)
+            cr.set_source_surface(self.surface, 0, 0)
+            cr.get_source().set_filter(cairo.FILTER_BILINEAR)
+            cr.paint()
+            cr.restore()
+        elif self.show_log:
+            self.draw_log(cr, aw, ah)
+        else:
+            cr.set_source_rgb(0.62, 1.0, 0.35)
+            cr.select_font_face("Creepster")
+            cr.set_font_size(22)
+            ext = cr.text_extents(self.message)
+            cr.move_to((aw - ext.width) / 2, oy + H * sy / 2)
+            cr.show_text(self.message)
+        hint = HINTS[self.mode]
+        if self.mode == "type":
+            cr.set_source_rgb(0.62, 1.0, 0.35)
+        else:
+            cr.set_source_rgba(0, 0, 0, 0.75)
+        cr.rectangle(0, ah - 22, aw, 22)
+        cr.fill()
+        cr.set_source_rgb(*((0.01, 0.08, 0.08) if self.mode == "type" else (0.72, 0.88, 0.84)))
+        cr.select_font_face("sans-serif")
+        cr.set_font_size(10)
+        ext = cr.text_extents(hint)
+        cr.move_to(max(4, (aw - ext.width) / 2), ah - 7)
+        cr.show_text(hint)
+        return False
+
+    def draw_log(self, cr, aw, ah):
+        """Show the headline message and the app's captured text output."""
+        cr.set_source_rgb(0.62, 1.0, 0.35)
+        cr.select_font_face("Creepster")
+        cr.set_font_size(20)
+        cr.move_to(16, 36)
+        cr.show_text(self.message)
+        if not self.drawn:
+            cr.set_source_rgb(0.72, 0.88, 0.84)
+            cr.select_font_face("sans-serif")
+            cr.set_font_size(12)
+            cr.move_to(16, 58)
+            cr.show_text("Built for a different screen or buttons than this handheld.")
+        cr.select_font_face("monospace")
+        cr.set_font_size(13)
+        y = 86
+        for line in self.logtail:
+            cr.set_source_rgb(0.80, 0.86, 0.82)
+            cr.move_to(16, y)
+            cr.show_text(line[:96])
+            y += 17
+            if y > ah - 30:
+                break
+        if not self.logtail:
+            cr.set_source_rgb(0.6, 0.7, 0.68)
+            cr.move_to(16, 90)
+            cr.show_text("(no output yet)")
+
+    def quit(self, *_):
+        if not self.closing:
+            self.destroy()
+        return False
+
+    def on_destroy(self, *_):
+        self.closing = True
+        if self.child and self.child.poll() is None:
+            try:
+                os.killpg(self.child.pid, signal.SIGTERM)
+                self.child.wait(timeout=2)
+            except Exception:  # noqa: BLE001
+                try:
+                    os.killpg(self.child.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+        if self.logf:
+            try:
+                self.logf.close()
+            except OSError:
+                pass
+        subprocess.call(HELPER + ["keys", "off"])
+        try:                                   # bring the Hub back to the front
+            subprocess.Popen(["/usr/bin/xombie-hub"], start_new_session=True)
+        except OSError:
+            pass
+        Gtk.main_quit()
+
+
+def error_window(text):
+    """Something went wrong before the app could start: say so on screen, then go home."""
+    win = Gtk.Window(title="Xombie")
+    css = Gtk.CssProvider()
+    css.load_from_data(b"window { background-color: #061b1c; } label { color: #9eff59; font-size: 15px; }")
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css,
+                                             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    mon = Gdk.Display.get_default().get_monitor(0)
+    geo = mon.get_geometry() if mon else None
+    win.set_default_size(geo.width if geo else 480, geo.height if geo else 480)
+    win.fullscreen()
+    lab = Gtk.Label(label=text + "\n\nGoing back home in a few seconds...")
+    lab.set_line_wrap(True)
+    lab.set_justify(Gtk.Justification.CENTER)
+    win.add(lab)
+    win.connect("destroy", Gtk.main_quit)
+    win.connect("key-press-event", lambda *_: win.destroy())
+    win.show_all()
+    GLib.timeout_add_seconds(6, lambda: win.destroy() or False)
+    Gtk.main()
+
+
+LOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "xombie-run.lock")
+
+
+def take_lock():
+    """Only one app window at a time: two apps would fight over the screen and the keys."""
+    import fcntl
+    fh = open(LOCK, "w")
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fh.close()
+        return None
+    return fh                                  # keep it open for the life of this process
+
+
+def main():
+    if len(sys.argv) != 2:
+        raise SystemExit(__doc__)
+    runlog("request", sys.argv[1])
+    lock = take_lock()
+    if lock is None:
+        runlog("ignored: another app window is already open")
+        return
+    try:
+        title, argv = resolve(sys.argv[1])
+        if not os.path.exists(argv[0]) and not shutil.which(argv[0]):
+            raise FileNotFoundError(f"program not found: {argv[0]}")
+        Viewer(title, argv).show_all()
+    except Exception as err:  # noqa: BLE001
+        runlog("FAILED to start", sys.argv[1], repr(err))
+        error_window(f"Couldn't start {os.path.basename(sys.argv[1])}:\n{err}")
+        return
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,2 @@
+# Xombie OS: keep the display/input hints when an app re-execs itself through sudo
+Defaults env_keep += "RJ_FB_DEVICE RJ_KEYBOARD_DEVICE RJ_GPIO_BACKEND RJ_FRAME_MIRROR RJ_CARDPUTER_FRAME_ENABLED RJ_FRAME_PATH"

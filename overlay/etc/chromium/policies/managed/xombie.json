@@ -1,0 +1,9 @@
+{
+  "HomepageLocation": "file:///usr/share/xombie/crypt.html",
+  "HomepageIsNewTabPage": false,
+  "ShowHomeButton": true,
+  "RestoreOnStartup": 4,
+  "RestoreOnStartupURLs": ["file:///usr/share/xombie/crypt.html"],
+  "BrowserThemeColor": "#0b3b3c",
+  "BookmarkBarEnabled": false
+}

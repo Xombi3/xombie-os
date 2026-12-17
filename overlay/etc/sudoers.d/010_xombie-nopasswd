@@ -1,0 +1,3 @@
+# Xombie OS: single-user handheld, same default as classic Raspberry Pi OS
+Defaults verifypw = any
+%sudo ALL=(ALL) NOPASSWD: ALL

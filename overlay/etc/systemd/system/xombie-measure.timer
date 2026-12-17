@@ -1,0 +1,8 @@
+[Unit]
+Description=Xombie OS: measure the system 3 minutes after boot, once it has settled
+
+[Timer]
+OnBootSec=180
+
+[Install]
+WantedBy=timers.target

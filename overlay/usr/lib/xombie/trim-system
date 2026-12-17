@@ -1,0 +1,39 @@
+#!/bin/sh
+# Xombie OS: switch off background services this handheld never uses, so there is more
+# memory for apps and the Hub comes up sooner. Safe to run again; each line is reversible
+# with "systemctl enable <name>". Run as root at boot; uses --no-reload, because reloading
+# systemd in the middle of boot stalled it for minutes once.
+log() { echo "trim: $*"; }
+off() {
+    # only units that exist and are still switched on; one systemctl call for the lot (fast)
+    todo=""
+    for u in "$@"; do
+        [ -e "/usr/lib/systemd/system/$u" ] || [ -e "/lib/systemd/system/$u" ] || [ -e "/etc/systemd/system/$u" ] || continue
+        ls /etc/systemd/system/*.wants/"$u" >/dev/null 2>&1 && todo="$todo $u"
+    done
+    [ -n "$todo" ] && systemctl disable --no-reload $todo >/dev/null 2>&1 && log "disabled$todo"
+}
+off cups.path cups.service cups.socket cups-browsed.service   # printing
+off avahi-daemon.service avahi-daemon.socket                  # .local network discovery
+off rpcbind.service rpcbind.socket nfs-client.target          # network file shares
+off glamor-test.service rp1-test.service                      # Raspberry Pi 5 only
+off rpi-eeprom-update.service                                 # the Pi Zero has no EEPROM
+off apt-daily.timer apt-daily-upgrade.timer man-db.timer      # background apt runs (Rise does updates)
+off NetworkManager-wait-online.service                        # only delays boot
+off ModemManager.service                                      # no modem
+off e2scrub_reap.service                                      # only matters for LVM snapshots
+off wayvnc-control.service                                    # remote screen sharing (VNC)
+off nfs-blkmap.service                                        # network block storage
+# start on demand instead of at every boot (D-Bus starts them when something asks)
+rm -f /etc/systemd/system/graphical.target.wants/udisks2.service
+# cloud-init only matters on the very first boot; after that it just costs boot time
+if { [ -e /var/lib/cloud/instance/boot-finished ] || ls /var/lib/cloud/instances/*/boot-finished >/dev/null 2>&1; } && [ ! -e /etc/cloud/cloud-init.disabled ]; then
+    touch /etc/cloud/cloud-init.disabled && log "cloud-init finished its first boot, now off"
+fi
+# GPU memory: the screen is driven by the kernel (KMS), so the firmware's 128 MB GPU share is mostly
+# wasted on a 512 MB Pi. 32 MB gives ~96 MB back to apps. Takes effect on the next restart.
+cfg=/boot/firmware/config.txt
+if [ -f "$cfg" ] && grep -q '^gpu_mem=128$' "$cfg"; then
+    sed -i 's/^gpu_mem=128$/gpu_mem=32/' "$cfg" && sync && log "gpu_mem 128 -> 32 (more memory for apps after restart)"
+fi
+exit 0

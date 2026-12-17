@@ -1,0 +1,18 @@
+#!/bin/sh
+# Xombie OS shell: keeps the Hub (home screen) alive. Only one copy runs per session.
+# The Hub must start even if no log file can be written anywhere.
+LOCK="${XDG_RUNTIME_DIR:-/tmp}/xombie-shell.lock"
+exec 9>"$LOCK" 2>/dev/null && { flock -n 9 || exit 0; }
+mkdir -p "$HOME/.cache" 2>/dev/null
+LOG=/dev/null
+for cand in "$HOME/.cache/xombie-hub.log" "${XDG_RUNTIME_DIR:-/tmp}/xombie-hub.log" "/tmp/xombie-hub-$(id -u).log"; do
+    if ( : >> "$cand" ) 2>/dev/null; then LOG="$cand"; break; fi
+done
+echo "xombie-shell started $(date) WAYLAND_DISPLAY=$WAYLAND_DISPLAY" >> "$LOG"
+fails=0
+while [ "$fails" -lt 20 ]; do
+    /usr/bin/xombie-hub >> "$LOG" 2>&1
+    echo "xombie-hub exited rc=$? ($(date))" >> "$LOG"
+    fails=$((fails + 1))
+    sleep 1
+done

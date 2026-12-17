@@ -1,0 +1,433 @@
+#!/usr/bin/python3
+# Xombie OS - Ghost Analyzer.
+# A spooky "EMF meter" that reacts to real measurements, not random numbers:
+# it watches the Wi-Fi radio field around the HackberryPi. People walking past,
+# a hand near the device, a door opening - all of these shift the signal, and
+# the meter jumps. (Nothing can really detect ghosts; this measures the radio
+# field and dresses it up.)
+# Keys: Space = recalibrate, W/S = more/less sensitive, Q / Esc / Back = back to the Hub.
+import math, os, re, subprocess, sys, threading, time
+
+import fcntl as _fcntl
+_lockf = open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "xombie-ghost.lock"), "a")
+try:
+    _fcntl.flock(_lockf, _fcntl.LOCK_EX | _fcntl.LOCK_NB)
+except OSError:
+    sys.exit(0)          # already open: a second press of the tile does nothing
+
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Gdk, GLib
+import cairo
+
+LOG = os.path.expanduser("~/.cache/xombie-ghost.log")
+TEAL, GLOW, DIM, TEXT = (0.04, 0.20, 0.21), (0.45, 1.0, 0.75), (0.30, 0.55, 0.52), (0.88, 0.98, 0.95)
+LED_COLORS = [(0.25, 0.95, 0.45), (0.65, 1.0, 0.3), (1.0, 0.9, 0.2), (1.0, 0.55, 0.15), (1.0, 0.2, 0.2)]
+SENS = [0.5, 0.8, 1.2, 1.8, 2.6]          # sensitivity steps 1..5
+SENS_FILE = os.path.expanduser("~/.config/xombie/ghost-sensitivity")
+MOODS = ["Calm. Nothing here.", "Faint flicker...", "Something stirs...", "Strong presence!", "MANIFESTATION!"]
+
+
+def log(msg):
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        with open(LOG, "a") as f:
+            f.write(time.strftime("%F %T ") + msg + "\n")
+    except OSError:
+        pass
+
+
+def load_sens():
+    try:
+        v = int(open(SENS_FILE).read().strip())
+        return max(0, min(len(SENS) - 1, v - 1))
+    except (OSError, ValueError):
+        return 3
+
+
+def save_sens(i):
+    try:
+        os.makedirs(os.path.dirname(SENS_FILE), exist_ok=True)
+        with open(SENS_FILE, "w") as f:
+            f.write(str(i + 1))
+    except OSError:
+        pass
+
+
+def wifi_iface():
+    try:
+        for name in sorted(os.listdir("/sys/class/net")):
+            if os.path.isdir(f"/sys/class/net/{name}/wireless"):
+                return name
+    except OSError:
+        pass
+    return "wlan0"
+
+
+class Sensor:
+    """Live Wi-Fi signal (dBm) of the connected network, plus a slower scan of nearby networks."""
+
+    def __init__(self):
+        self.iface = wifi_iface()
+        self.rssi = None            # dBm of the current connection, None if not connected
+        self.nearby = None          # how many Wi-Fi networks are around
+        self.scan_avg = None        # average signal (0-100) of nearby networks
+        self.lock = threading.Lock()
+        threading.Thread(target=self.scan_loop, daemon=True).start()
+
+    def read_rssi(self):
+        try:
+            with open("/proc/net/wireless") as f:
+                for line in f:
+                    if line.strip().startswith(self.iface + ":"):
+                        parts = line.split()
+                        level = float(parts[3].rstrip("."))
+                        if level > 200:            # some drivers report unsigned values
+                            level -= 256
+                        if -110 < level < 0:
+                            return level
+        except (OSError, ValueError, IndexError):
+            pass
+        return self.read_rssi_iw()
+
+    def read_rssi_iw(self):
+        """Backup reader: ask the Wi-Fi driver directly (at most twice a second)."""
+        now = time.time()
+        if now - getattr(self, "_iw_at", 0) < 0.5:
+            return getattr(self, "_iw_val", None)
+        self._iw_at, self._iw_val = now, None
+        try:
+            out = subprocess.run(["/usr/sbin/iw", "dev", self.iface, "link"],
+                                 capture_output=True, text=True, timeout=2).stdout
+            m = re.search(r"signal:\s*(-?\d+)", out)
+            if m:
+                self._iw_val = float(m.group(1))
+        except Exception:                               # noqa: BLE001
+            pass
+        return self._iw_val
+
+    def scan_loop(self):
+        while True:
+            try:
+                out = subprocess.run(["nmcli", "-t", "-f", "SIGNAL", "dev", "wifi", "list", "--rescan", "auto"],
+                                     capture_output=True, text=True, timeout=20).stdout
+                sig = [int(s) for s in out.split() if s.isdigit()]
+                with self.lock:
+                    self.nearby = len(sig)
+                    self.scan_avg = sum(sig) / len(sig) if sig else None
+            except Exception as e:                      # noqa: BLE001
+                log(f"scan failed: {e!r}")
+            time.sleep(6)
+
+
+class Analyzer(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="Xombie Ghost Analyzer")
+        self.set_decorated(False)
+        self.sensor = Sensor()
+        self.area = Gtk.DrawingArea()
+        self.area.connect("draw", self.draw)
+        self.add(self.area)
+        self.connect("key-press-event", self.on_key)
+        self.connect("delete-event", lambda *_: self.quit() or True)
+        self.trace = [0.0] * 120     # recent deviation readings for the graph
+        self.baseline = None         # slow moving average of the signal
+        self.fast = None             # quick moving average of the signal
+        self.hist = []
+        self.noise = 0.6             # normal flicker of this room, learned while quiet
+        self.sens = load_sens()
+        self.energy = 0.0            # smoothed 0..1 meter value
+        self.peak = 0.0
+        self.level = 0
+        self.events = []             # (time, text)
+        self.last_event = 0
+        self.scan_base = None
+        self.calibrated_at = time.time()
+        self.mode = "rf"
+        self.phase = 0.0
+        mon = Gdk.Display.get_default().get_monitor(0)
+        geo = mon.get_geometry() if mon else None
+        if geo:                                   # whole screen even before fullscreen kicks in
+            self.set_default_size(geo.width, geo.height)
+        self.fullscreen()
+        self.connect("map-event", lambda *_: self.fullscreen() or False)
+        self.show_all()
+        GLib.timeout_add(400, lambda: self.fullscreen() or self.present() or False)
+        GLib.timeout_add(1500, lambda: self.fullscreen() or False)
+        GLib.timeout_add(100, self.tick)
+        log("started, wifi interface " + self.sensor.iface)
+
+    # ---------------------------------------------------------------- data
+    def tick(self):
+        self.phase += 0.1
+        s = self.sensor
+        rssi = s.read_rssi()
+        s.rssi = rssi
+        dev = 0.0
+        if rssi is not None:
+            self.mode = "rf"
+            if self.fast is None:
+                self.fast = self.baseline = rssi
+            self.fast += (rssi - self.fast) * 0.35            # smooths the driver's 1 dB steps
+            self.hist = (self.hist + [self.fast])[-10:]        # last second
+            # how far from the settled level, and how fast it is changing right now
+            raw = max(abs(self.fast - self.baseline), abs(self.fast - self.hist[0]) * 1.3)
+            if raw < self.noise * 3:                           # learn the room's normal flicker
+                self.noise += (raw - self.noise) * 0.01
+            dev = max(0.0, raw - self.noise * 2.0)
+            self.baseline += (self.fast - self.baseline) * 0.01
+        else:
+            self.mode = "scan"
+            with s.lock:
+                avg = s.scan_avg
+            if avg is not None:
+                if self.scan_base is None:
+                    self.scan_base = avg
+                dev = abs(avg - self.scan_base) / 2.0     # scan values are 0-100, roughly 2 per dB
+                self.scan_base += (avg - self.scan_base) * 0.01
+        self.trace = self.trace[1:] + [dev]
+        target = min(1.0, dev * SENS[self.sens] / 4.0)
+        self.energy += (target - self.energy) * (0.5 if target > self.energy else 0.08)
+        self.peak = max(self.peak * 0.995, self.energy)
+        e = self.energy
+        self.level = 0 if e < 0.15 else 1 if e < 0.3 else 2 if e < 0.5 else 3 if e < 0.8 else 4
+        now = time.time()
+        if self.level >= 3 and now - self.last_event > 4 and now - self.calibrated_at > 3:
+            self.last_event = now
+            self.events = ([(time.strftime("%-I:%M:%S"), f"{MOODS[self.level]}  ({dev:.1f} dB shift)")]
+                           + self.events)[:4]
+            log(f"event level {self.level} dev {dev:.1f}")
+        self.area.queue_draw()
+        return True
+
+    def recalibrate(self):
+        self.baseline = self.fast = self.sensor.rssi
+        self.hist = []
+        self.scan_base = None
+        self.energy = self.peak = 0.0
+        self.trace = [0.0] * len(self.trace)
+        self.calibrated_at = time.time()
+        self.events = [(time.strftime("%-I:%M:%S"), "Recalibrated. Hold still...")] + self.events[:3]
+
+    # --------------------------------------------------------------- drawing
+    @staticmethod
+    def font(cr, face, size, bold=False):
+        cr.select_font_face(face, cairo.FONT_SLANT_NORMAL,
+                            cairo.FONT_WEIGHT_BOLD if bold else cairo.FONT_WEIGHT_NORMAL)
+        cr.set_font_size(size)
+
+    @staticmethod
+    def center_text(cr, text, cx, y):
+        ext = cr.text_extents(text)
+        cr.move_to(cx - ext.width / 2 - ext.x_bearing, y)
+        cr.show_text(text)
+
+    def draw(self, widget, cr):
+        w, h = widget.get_allocated_width(), widget.get_allocated_height()
+        s = min(w, h) / 720.0
+        cr.save()
+        cr.translate((w - 720 * s) / 2, (h - 720 * s) / 2)
+        cr.scale(s, s)
+        # background: deep crypt gradient
+        g = cairo.LinearGradient(0, 0, 0, 720)
+        g.add_color_stop_rgb(0, 0.02, 0.10, 0.11)
+        g.add_color_stop_rgb(1, 0.01, 0.03, 0.04)
+        cr.set_source(g)
+        cr.paint()
+
+        # title
+        cr.set_source_rgb(*GLOW)
+        self.font(cr, "Creepster", 54)
+        self.center_text(cr, "GHOST ANALYZER", 360, 70)
+        cr.set_source_rgb(*DIM)
+        self.font(cr, "DejaVu Sans", 16)
+        sub = ("RF field sensor: live Wi-Fi signal" if self.mode == "rf"
+               else "Scan mode: nearby Wi-Fi networks (connect Wi-Fi for the fast sensor)")
+        self.center_text(cr, sub, 360, 98)
+
+        self.draw_gauge(cr, 360, 320, 200)
+        self.draw_leds(cr, 360, 398)
+        self.draw_ghost(cr)
+        self.draw_trace(cr, 40, 432, 640, 110)
+        self.draw_readouts(cr, 40, 572)
+        # footer
+        cr.set_source_rgb(*DIM)
+        self.font(cr, "DejaVu Sans", 15)
+        self.center_text(cr, "Space = recalibrate    W/S = sensitivity    Q / Back = home", 360, 704)
+        cr.restore()
+        return False
+
+    def draw_gauge(self, cr, cx, cy, r):
+        a0, a1 = math.pi * 1.08, math.pi * 1.92
+        cr.new_path()
+        cr.set_line_width(22)
+        cr.set_source_rgba(1, 1, 1, 0.07)
+        cr.arc(cx, cy, r, a0, a1)
+        cr.stroke()
+        steps = 40
+        for i in range(steps):
+            f = i / steps
+            if f > self.energy:
+                break
+            c = LED_COLORS[min(4, int(f * 5))]
+            cr.set_source_rgba(*c, 0.9)
+            cr.new_path()
+            cr.arc(cx, cy, r, a0 + (a1 - a0) * f, a0 + (a1 - a0) * (f + 1 / steps) - 0.01)
+            cr.stroke()
+        # tick marks
+        cr.set_line_width(2)
+        cr.set_source_rgba(*DIM, 0.8)
+        for i in range(11):
+            a = a0 + (a1 - a0) * i / 10
+            cr.move_to(cx + math.cos(a) * (r - 22), cy + math.sin(a) * (r - 22))
+            cr.line_to(cx + math.cos(a) * (r - 34), cy + math.sin(a) * (r - 34))
+            cr.stroke()
+        # peak marker
+        pa = a0 + (a1 - a0) * self.peak
+        cr.set_source_rgba(1, 1, 1, 0.6)
+        cr.set_line_width(3)
+        cr.move_to(cx + math.cos(pa) * (r - 14), cy + math.sin(pa) * (r - 14))
+        cr.line_to(cx + math.cos(pa) * (r + 14), cy + math.sin(pa) * (r + 14))
+        cr.stroke()
+        # needle with a little nervous jitter
+        jitter = math.sin(self.phase * 7.3) * 0.006 * (1 + self.level)
+        na = a0 + (a1 - a0) * min(1, max(0, self.energy + jitter))
+        cr.set_source_rgb(*TEXT)
+        cr.set_line_width(5)
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.move_to(cx, cy)
+        cr.line_to(cx + math.cos(na) * (r - 40), cy + math.sin(na) * (r - 40))
+        cr.stroke()
+        cr.new_path()
+        cr.arc(cx, cy, 12, 0, 2 * math.pi)
+        cr.fill()
+        # big number + mood
+        cr.set_source_rgb(*LED_COLORS[self.level])
+        self.font(cr, "DejaVu Sans", 46, True)
+        self.center_text(cr, f"{int(self.energy * 100):d}", cx, cy - 60)
+        self.font(cr, "DejaVu Sans", 14)
+        cr.set_source_rgb(*DIM)
+        self.center_text(cr, "spectral energy", cx, cy - 36)
+
+    def draw_leds(self, cr, cx, y):
+        for i in range(5):
+            x = cx - 160 + i * 80
+            on = i <= self.level
+            c = LED_COLORS[i]
+            if on:
+                rg = cairo.RadialGradient(x, y, 2, x, y, 30)
+                rg.add_color_stop_rgba(0, *c, 0.8)
+                rg.add_color_stop_rgba(1, *c, 0)
+                cr.set_source(rg)
+                cr.new_path()
+                cr.arc(x, y, 30, 0, 2 * math.pi)
+                cr.fill()
+            cr.set_source_rgba(*c, 1.0 if on else 0.15)
+            cr.new_path()
+            cr.arc(x, y, 12, 0, 2 * math.pi)
+            cr.fill()
+        cr.set_source_rgb(*LED_COLORS[self.level])
+        self.font(cr, "Metamorphous", 22)
+        self.center_text(cr, MOODS[self.level], cx, y - 36)
+
+    def draw_ghost(self, cr):
+        alpha = max(0.0, (self.energy - 0.3) / 0.7)
+        if alpha <= 0.01:
+            return
+        bob = math.sin(self.phase * 2) * 8
+        for side, x0 in ((1, 610), (-1, 110)):
+            cr.save()
+            cr.translate(x0, 200 + bob * side)
+            cr.scale(side * 0.9, 0.9)
+            cr.set_source_rgba(0.85, 1.0, 0.95, 0.55 * alpha)
+            cr.new_path()
+            cr.move_to(-40, 20)
+            cr.arc(0, -10, 40, math.pi, 0)
+            cr.line_to(40, 60)
+            for i in range(4):
+                cr.curve_to(30 - i * 20, 45, 25 - i * 20, 70, 20 - i * 20, 55)
+            cr.close_path()
+            cr.fill()
+            cr.set_source_rgba(0.02, 0.08, 0.09, 0.8 * alpha)
+            cr.new_path()
+            cr.arc(-14, -12, 7, 0, 2 * math.pi)
+            cr.new_sub_path()
+            cr.arc(14, -12, 7, 0, 2 * math.pi)
+            cr.fill()
+            cr.restore()
+
+    def draw_trace(self, cr, x, y, w, h):
+        cr.set_source_rgba(1, 1, 1, 0.05)
+        cr.rectangle(x, y, w, h)
+        cr.fill()
+        cr.set_source_rgba(*DIM, 0.4)
+        cr.set_line_width(1)
+        for i in range(1, 4):
+            cr.move_to(x, y + h * i / 4)
+            cr.line_to(x + w, y + h * i / 4)
+        cr.stroke()
+        n = len(self.trace)
+        cr.set_line_width(2.5)
+        cr.set_source_rgb(*GLOW)
+        for i, v in enumerate(self.trace):
+            px = x + w * i / (n - 1)
+            py = y + h - min(h - 4, v / 6.0 * h) - 2
+            (cr.move_to if i == 0 else cr.line_to)(px, py)
+        cr.stroke()
+        cr.set_source_rgb(*DIM)
+        self.font(cr, "DejaVu Sans", 13)
+        cr.move_to(x + 6, y + 18)
+        cr.show_text("disturbance, last 12 s")
+
+    def draw_readouts(self, cr, x, y):
+        s = self.sensor
+        with s.lock:
+            nearby = s.nearby
+        rows = []
+        if self.mode == "rf" and s.rssi is not None and self.baseline is not None:
+            rows.append(f"Signal {s.rssi:.0f} dBm    baseline {self.baseline:.1f}    flicker {self.noise:.1f} dB")
+        elif self.mode == "rf":
+            rows.append("Reading the radio...")
+        else:
+            rows.append("Not connected to Wi-Fi: using slow network scans (Hub > Wi-Fi to connect)")
+        dots = "".join("\u25cf" if i <= self.sens else "\u25cb" for i in range(len(SENS)))
+        rows.append(f"Nearby networks: {nearby if nearby is not None else '...'}    Sensitivity {dots}")
+        cr.set_source_rgb(*TEXT)
+        self.font(cr, "DejaVu Sans Mono", 15)
+        for i, t in enumerate(rows):
+            cr.move_to(x, y + i * 22)
+            cr.show_text(t)
+        self.font(cr, "DejaVu Sans", 15)
+        for i, (t, msg) in enumerate(self.events[:3]):
+            cr.set_source_rgba(*LED_COLORS[3], 1 - i * 0.25)
+            cr.move_to(x, y + 54 + i * 21)
+            cr.show_text(f"{t}  {msg}")
+
+    # ---------------------------------------------------------------- keys
+    def on_key(self, _w, ev):
+        k = ev.keyval
+        if k in (Gdk.KEY_q, Gdk.KEY_Q, Gdk.KEY_Escape, Gdk.KEY_BackSpace, Gdk.KEY_Super_L,
+                 Gdk.KEY_Super_R, Gdk.KEY_Menu, Gdk.KEY_HomePage):
+            self.quit()
+        elif k in (Gdk.KEY_space, Gdk.KEY_c, Gdk.KEY_C, Gdk.KEY_Return):
+            self.recalibrate()
+        elif k in (Gdk.KEY_w, Gdk.KEY_W, Gdk.KEY_Up, Gdk.KEY_plus, Gdk.KEY_equal, Gdk.KEY_d, Gdk.KEY_Right):
+            self.sens = min(len(SENS) - 1, self.sens + 1)
+            save_sens(self.sens)
+        elif k in (Gdk.KEY_s, Gdk.KEY_S, Gdk.KEY_Down, Gdk.KEY_minus, Gdk.KEY_a, Gdk.KEY_Left):
+            self.sens = max(0, self.sens - 1)
+            save_sens(self.sens)
+        return True
+
+    def quit(self):
+        log("quit")
+        try:
+            subprocess.Popen(["/usr/bin/xombie-hub"], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
+        Gtk.main_quit()
+
+
+Analyzer()
+Gtk.main()

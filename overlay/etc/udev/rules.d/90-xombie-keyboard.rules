@@ -1,0 +1,2 @@
+# Xombie OS: the launcher reads the merged "Xombie Keys" device (see xombie-keys.service).
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Xombie Keys", SYMLINK+="input/xombie-kbd", MODE="0660", GROUP="input"

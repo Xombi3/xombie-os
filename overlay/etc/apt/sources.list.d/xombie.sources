@@ -1,0 +1,8 @@
+# Xombie OS packages (Hub, Settings, Rise, system layer). Updates arrive with Settings > Rise
+# or "sudo apt update && sudo apt full-upgrade".
+Types: deb
+URIs: https://xombi3.github.io/xombie-os/apt
+Suites: stable
+Components: main
+Architectures: arm64
+Signed-By: /usr/share/keyrings/xombie-archive-keyring.gpg

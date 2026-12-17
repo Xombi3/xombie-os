@@ -1,0 +1,3 @@
+#!/bin/sh
+setsid -f /usr/bin/xombie-browser >/dev/null 2>&1
+pkill -TERM -f "/usr/bin/xombie-run" ; exit 0

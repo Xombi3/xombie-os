@@ -1,0 +1,7 @@
+#!/bin/bash
+# Chromium tuned for a 512 MB Pi Zero 2W. Ctrl+Shift+Q returns to the graveyard.
+export XCURSOR_THEME=Xombie XCURSOR_SIZE=32
+exec chromium --ozone-platform=wayland --start-maximized --no-first-run --noerrdialogs \
+    --password-store=basic --force-dark-mode --renderer-process-limit=2 \
+    --disk-cache-size=67108864 --cursor-theme=Xombie \
+    file:///usr/share/xombie/crypt.html "$@"

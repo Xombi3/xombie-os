@@ -1,0 +1,6 @@
+[Unit]
+Description=Xombie OS: log straight back in after the session ends
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/xombie-desktop _relogin

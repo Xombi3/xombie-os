@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Graveyard
+Comment=Cardputer launcher and app Store
+Exec=/usr/bin/xombie-open-graveyard
+Icon=/usr/share/xombie/icons/graveyard.png
+Terminal=false
+Categories=System;

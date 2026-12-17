@@ -1,0 +1,11 @@
+[Unit]
+Description=Xombie OS: apply per-app display/input fixes
+After=local-fs.target
+Before=lightdm.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/xombie-desktop appfix-all
+
+[Install]
+WantedBy=multi-user.target

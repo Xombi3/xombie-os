@@ -1,0 +1,7 @@
+echo "autostart ran $(date)" > "$XDG_RUNTIME_DIR/xombie-autostart.log" 2>/dev/null
+rm -f "$XDG_RUNTIME_DIR/xombie-hub-ready"
+/usr/bin/xombie-shell &
+sudo -n /usr/sbin/xombie-desktop session-start >/dev/null 2>&1 &
+/usr/bin/xombie-scale >/dev/null 2>&1 &
+/usr/bin/xombie-desktop-parts >/dev/null 2>&1 &
+/usr/bin/kanshi >/dev/null 2>&1 &

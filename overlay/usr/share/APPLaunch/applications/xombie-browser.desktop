@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Web Browser
+Exec=/usr/bin/xombie-open-browser
+Terminal=false
+Icon=share/images/xombie_browser.png
+Type=Application

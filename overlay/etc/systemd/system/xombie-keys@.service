@@ -1,0 +1,5 @@
+[Unit]
+Description=Xombie Keys for Cardputer app window (owner pid %i)
+
+[Service]
+ExecStart=/usr/sbin/xombie-keys --grab --owner %i

@@ -1,0 +1,29 @@
+#!/bin/sh
+# Make RaspyJack draw to the HackberryPi's 4" screen. Its CardputerZero port already has a
+# framebuffer backend; it just never turns on here because it looks for the M5 panel by name.
+# Forcing DISPLAY.type=CARDPUTER_320 in its config switches it to that backend. The shared
+# framebuffer and keyboard are passed in by the environment at launch (see xombie-run).
+D=/usr/share/APPLaunch/apps/raspyjack
+[ -d "$D" ] || exit 0
+python3 -I - "$D/gui_conf.json" <<'PY'
+import json, os, sys
+p = sys.argv[1]
+conf = {}
+if os.path.isfile(p):
+    try:
+        conf = json.load(open(p))
+    except Exception:
+        conf = {}
+disp = conf.get("DISPLAY") or {}
+if disp.get("type") == "CARDPUTER_320":
+    sys.exit(0)
+disp["type"] = "CARDPUTER_320"
+disp.setdefault("flip", False)
+conf["DISPLAY"] = disp
+conf.setdefault("PINS", {"KEY1_PIN": 21, "KEY2_PIN": 20, "KEY3_PIN": 16, "KEY_DOWN_PIN": 19,
+                         "KEY_LEFT_PIN": 5, "KEY_PRESS_PIN": 13, "KEY_RIGHT_PIN": 26, "KEY_UP_PIN": 6})
+tmp = p + ".tmp"
+json.dump(conf, open(tmp, "w"), indent=2)
+os.replace(tmp, p)
+print("raspyjack: 4-inch framebuffer mode enabled")
+PY

@@ -1,0 +1,8 @@
+[Unit]
+Description=Xombie OS: measure memory, boot time and services (xombie-logs\measure.txt)
+RequiresMountsFor=/boot/firmware
+
+[Service]
+Type=oneshot
+Nice=10
+ExecStart=-/usr/sbin/xombie-desktop measure

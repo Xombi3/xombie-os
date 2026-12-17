@@ -1,0 +1,11 @@
+#!/bin/sh
+# Xombie artwork replaces three images of the M5 launcher (APPLaunch). Divert them.
+set -e
+if [ "$1" = install ] || [ "$1" = upgrade ]; then
+    for f in /usr/share/APPLaunch/share/images/launcher_brand_logo.png \
+             /usr/share/APPLaunch/share/images/lockscreen.png \
+             /usr/share/APPLaunch/share/images/logo_lcd.png; do
+        dpkg-divert --package xombie-hub --add --rename --divert "$f.distrib" "$f" >/dev/null
+    done
+fi
+exit 0

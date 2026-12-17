@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ] || [ "$1" = abort-install ] || [ "$1" = disappear ]; then
+    for f in /usr/share/APPLaunch/share/images/launcher_brand_logo.png \
+             /usr/share/APPLaunch/share/images/lockscreen.png \
+             /usr/share/APPLaunch/share/images/logo_lcd.png; do
+        dpkg-divert --package xombie-hub --remove --rename --divert "$f.distrib" "$f" >/dev/null 2>&1 || true
+    done
+fi
+exit 0

@@ -1,0 +1,16 @@
+#!/bin/sh
+# Xombie OS: some files Xombie replaces belong to other Debian packages. Divert them so dpkg
+# knows Xombie owns them now; the originals are kept next to them as <name>.distrib.
+set -e
+divert() {
+    dpkg-divert --package xombie-base --add --rename --divert "$1.distrib" "$1" >/dev/null
+}
+if [ "$1" = install ] || [ "$1" = upgrade ]; then
+    for f in /etc/issue /etc/issue.net /etc/os-release \
+             /etc/xdg/labwc/autostart /etc/xdg/labwc/environment /etc/xdg/labwc/rc.xml \
+             /etc/xdg/pcmanfm/default/desktop-items-0.conf /etc/xdg/pcmanfm/default/desktop-items-1.conf \
+             /etc/xdg/wf-panel-pi/wf-panel-pi.ini; do
+        divert "$f"
+    done
+fi
+exit 0

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Ghost Web
+Exec=/usr/bin/ghost-web
+Terminal=true
+Icon=share/images/xombie_ghostweb.png
+Type=Application

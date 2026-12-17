@@ -1,0 +1,19 @@
+#!/bin/sh
+# Xombie OS - the Zombie pet, edge to edge on the 4" screen.
+# Runs in lxterminal (smooth on the Pi) with its own settings: no menu bar,
+# no scroll bar, no tabs, and a tiny helper that opens the window full screen
+# the same way the Hub does.  Q quits and you land back on the Hub.
+LOG="$HOME/.cache/xombie-zombie.log"
+mkdir -p "$HOME/.cache" 2>/dev/null
+CONF="${XDG_RUNTIME_DIR:-/tmp}/xombie-zombie-conf"
+mkdir -p "$CONF/lxterminal" 2>/dev/null
+cp /usr/share/xombie/zombie/lxterminal.conf "$CONF/lxterminal/lxterminal.conf" 2>/dev/null
+FPS="${XOMBIE_ZOMBIE_FPS:-30}"
+PRE=/usr/lib/xombie/libxombie-fullscreen.so
+[ -r "$PRE" ] || PRE=""
+echo "$(date '+%F %T') start fps=$FPS preload=${PRE:-none}" >> "$LOG" 2>/dev/null
+XDG_CONFIG_HOME="$CONF" LD_PRELOAD="$PRE${LD_PRELOAD:+ $LD_PRELOAD}" \
+    lxterminal --no-remote --title="Xombie Zombie" \
+    -e env -u LD_PRELOAD python3 /usr/share/xombie/apps/zombie.py --fps "$FPS" >> "$LOG" 2>&1
+echo "$(date '+%F %T') ended rc=$?" >> "$LOG" 2>/dev/null
+exec /usr/bin/xombie-hub
