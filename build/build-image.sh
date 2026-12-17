@@ -42,16 +42,23 @@ fi
 
 # ---------------------------------------------------------------- 2. root fs
 log "2/4 building the root file system (Debian trixie + Raspberry Pi archive)"
+# signing keys for Debian 13 and the Raspberry Pi archive (the build machine's own may be too old)
+rm -rf keys && mkdir keys
 curl -fsSL "$RPI_KEY_URL" | gpg --dearmor > raspberrypi.gpg
+cp raspberrypi.gpg keys/raspberrypi.gpg
+kr=$(curl -fsSL https://deb.debian.org/debian/pool/main/d/debian-archive-keyring/ | grep -o 'debian-archive-keyring_[0-9.]*_all.deb' | sort -V | tail -1)
+curl -fsSL -o dak.deb "https://deb.debian.org/debian/pool/main/d/debian-archive-keyring/$kr"
+rm -rf dak && dpkg-deb -x dak.deb dak
+find dak -name '*.gpg' -o -name '*.pgp' | grep -v removed | while read -r k; do cp "$k" "keys/$(basename "$k" | sed 's/\.pgp$/.gpg/')"; done
+ls keys
 curl -fsSL "$XOMBIE_REPO/xombie-archive-key.asc" | gpg --dearmor > xombie.gpg
 PKGS=$(grep -v '^\s*#' "$HERE/packages.txt" | tr -s ' \n' ',' | sed 's/^,//; s/,$//')
 rm -rf rootfs && mkdir rootfs
-mmdebstrap --architectures=arm64 --variant=minbase \
+mmdebstrap --architectures=arm64 --variant=minbase --keyring="$WORK/keys" \
   --components="main contrib non-free non-free-firmware" \
   --include="$PKGS" \
   --aptopt='APT::Install-Recommends "false"' \
   --setup-hook='mkdir -p "$1/usr/share/keyrings" "$1/boot/firmware"' \
-  --setup-hook="cp $WORK/raspberrypi.gpg \"\$1/usr/share/keyrings/raspberrypi-archive-keyring.gpg\"" \
   --customize-hook="cp $WORK/applaunch.deb \"\$1/tmp/applaunch.deb\"" \
   --customize-hook='chroot "$1" sh -c "useradd -m -s /bin/bash -G sudo,adm,audio,video,input,render,netdev,plugdev,bluetooth,gpio,i2c,spi,dialout xombie 2>/dev/null || useradd -m -s /bin/bash -G sudo,adm,audio,video,input,render,netdev,plugdev xombie; echo xombie:xombie | chpasswd"' \
   --customize-hook='chroot "$1" sh -c "DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/applaunch.deb && rm /tmp/applaunch.deb"' \
@@ -70,7 +77,7 @@ mmdebstrap --architectures=arm64 --variant=minbase \
   "deb http://deb.debian.org/debian trixie main contrib non-free non-free-firmware" \
   "deb http://deb.debian.org/debian trixie-updates main contrib non-free non-free-firmware" \
   "deb http://deb.debian.org/debian-security trixie-security main contrib non-free non-free-firmware" \
-  "deb [signed-by=/usr/share/keyrings/raspberrypi-archive-keyring.gpg] http://archive.raspberrypi.com/debian trixie main"
+  "deb http://archive.raspberrypi.com/debian trixie main"
 
 # check the pieces that make it boot and make it Xombie
 for f in boot/firmware/kernel8.img boot/firmware/config.txt boot/firmware/bcm2710-rpi-zero-2-w.dtb \
