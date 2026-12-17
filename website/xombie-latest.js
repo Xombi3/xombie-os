@@ -6,7 +6,7 @@
  * 10 minutes, and the last good answer is reused if GitHub says no. */
 (function () {
   var REPO = "Xombi3/xombie-os";
-  var KEY = "xombie-releases-v2", FRESH = 10 * 60 * 1000;
+  var KEY = "xombie-releases-v3", FRESH = 10 * 60 * 1000;
   var DL = /github\.com\/Xombi3\/xombie-os\/releases\/download\/v?([^/]+)\/([^/?#]+)/i;
 
   function load() {
@@ -93,9 +93,17 @@
     if (!head) return;
     var lines = body.split(/\r?\n/).filter(function (l) { return /^\s*[-*] /.test(l); }).slice(0, 3)
       .map(function (l) {
-        l = l.replace(/^\s*[-*] /, "").replace(/\*\*|`/g, "").trim();
-        var m = l.match(/^(.{20,110}?[.!])(\s|$)/);          // first sentence is enough
-        return m ? m[1] : (l.length > 110 ? l.slice(0, 107) + "..." : l);
+        l = l.replace(/^\s*[-*] /, "").trim();
+        var bold = l.match(/^\*\*(.+?)\*\*\s*(.*)$/);
+        var clean = function (x) { return x.replace(/\*\*|`/g, "").trim(); };
+        var first = function (x) { var m = clean(x).match(/^(.+?[.!])(\s|$)/); return m ? m[1] : clean(x); };
+        var out = bold ? clean(bold[1]) : first(l);
+        if (bold && bold[2]) {
+          var more = first(bold[2]);
+          if ((out + " " + more).length <= 140) out += " " + more;
+        }
+        if (out.length > 100) out = out.slice(0, 100).replace(/\s+\S*$/, "") + "...";
+        return out;
       });
     if (!lines.length) return;
     head.textContent = "NEW IN " + version;
