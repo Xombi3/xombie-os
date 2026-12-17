@@ -6,7 +6,7 @@
  * 10 minutes, and the last good answer is reused if GitHub says no. */
 (function () {
   var REPO = "Xombi3/xombie-os";
-  var KEY = "xombie-releases-v1", FRESH = 10 * 60 * 1000;
+  var KEY = "xombie-releases-v2", FRESH = 10 * 60 * 1000;
   var DL = /github\.com\/Xombi3\/xombie-os\/releases\/download\/v?([^/]+)\/([^/?#]+)/i;
 
   function load() {
@@ -18,6 +18,7 @@
   function slim(list) {      // keep only what the page uses, so the cache stays small
     return list.map(function (r) {
       return {tag_name: r.tag_name, html_url: r.html_url, draft: r.draft, prerelease: r.prerelease,
+              body: (r.body || "").slice(0, 3000),
               created_at: r.created_at, assets: (r.assets || []).map(function (a) {
                 return {name: a.name, size: a.size, download_count: a.download_count,
                         browser_download_url: a.browser_download_url};
@@ -58,6 +59,9 @@
     var pick = function (re) { return assets.filter(function (a) { return re.test(a.name); })[0]; };
     var img = pick(/\.img\.xz$/i), upd = pick(/^xombie-update.*\.tar\.gz$/i), sums = pick(/sha256/i);
 
+    // "NEW IN x.y" box: filled from the release notes' first bullet points
+    notes(version, rel.body || "");
+
     var oldVersion = null;
     document.querySelectorAll("a[href]").forEach(function (a) {
       var m = a.href.match(DL);
@@ -73,11 +77,34 @@
     var verRe = new RegExp("(^|[^\\d.])(v?)" + oldVersion.replace(/\./g, "\\.") + "(?![\\d.]*\\d)", "g");
     textNodes(document.body).forEach(function (n) {
       var t = n.nodeValue, orig = t;
-      if (/NEW IN/i.test(t)) return;                     // older release notes stay as they are
+      if (/NEW IN/i.test(t)) return;                     // handled by notes()
       t = t.replace(verRe, function (_m, pre, v) { return pre + v + version; });
       if (img && /img\.xz/i.test(t)) t = t.replace(/\d+(\.\d+)?\s?GB/i, human(img.size));
       if (upd && /update file/i.test(t)) t = t.replace(/\d+(\.\d+)?\s?MB/i, human(upd.size));
       if (t !== orig) n.nodeValue = t;
+    });
+  }
+
+  function notes(version, body) {
+    var head = null;
+    document.querySelectorAll("span").forEach(function (sp) {
+      if (!head && /^NEW IN [\d.]+$/.test(sp.textContent.trim())) head = sp;
+    });
+    if (!head) return;
+    var lines = body.split(/\r?\n/).filter(function (l) { return /^\s*[-*] /.test(l); }).slice(0, 3)
+      .map(function (l) {
+        l = l.replace(/^\s*[-*] /, "").replace(/\*\*|`/g, "").trim();
+        var m = l.match(/^(.{20,110}?[.!])(\s|$)/);          // first sentence is enough
+        return m ? m[1] : (l.length > 110 ? l.slice(0, 107) + "..." : l);
+      });
+    if (!lines.length) return;
+    head.textContent = "NEW IN " + version;
+    var box = head.parentNode, sib;
+    while ((sib = head.nextSibling)) box.removeChild(sib);
+    lines.forEach(function (t) {
+      var sp = document.createElement("span");
+      sp.textContent = "> " + t;
+      box.appendChild(sp);
     });
   }
 
