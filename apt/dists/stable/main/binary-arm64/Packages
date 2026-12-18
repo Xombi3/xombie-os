@@ -70,6 +70,24 @@ Homepage: https://xombie-os.pages.dev/
 Description: Xombie OS system layer
  Services, keyboard bridge, boot animation, Cardputer app fixes, update and repair helpers, and the Xombie identity (os-release, login banner).
 
+Package: xombie-base
+Architecture: arm64
+Version: 1.8.0
+Priority: optional
+Section: misc
+Maintainer: Xombi3 <Xombi3@users.noreply.github.com>
+Installed-Size: 554
+Depends: python3, python3-gi, gir1.2-gtk-3.0, labwc, swaybg, lxterminal, sudo, network-manager, lightdm, iw, rfkill, curl, ca-certificates
+Filename: pool/main/x/xombie-base_1.8.0_arm64.deb
+Size: 96948
+MD5sum: 44faa03af2c2ab959bacc5fb4f80379f
+SHA1: bcf46f6873e3a306e3699d6c2ee4e190eafef3dc
+SHA256: 293a538313770c4fc31b10fed4a7bbb1d13b1c4146790583bcf61ae9b07eb628
+SHA512: b4c868537a066b8192cd8955db71673f0d1ea661dc4aa354317fbb15981eb5f7d8cac1cc46486eb6ad5ce3211f81be8db7e52e2582b75720adbcb98dd83dcb7d
+Homepage: https://xombie-os.pages.dev/
+Description: Xombie OS system layer
+ Services, keyboard bridge, boot animation, Cardputer app fixes, update and repair helpers, and the Xombie identity (os-release, login banner).
+
 Package: xombie-extras
 Architecture: all
 Version: 1.5.0
@@ -138,6 +156,24 @@ MD5sum: b7e3976e3cb7a3f8daf8e4ece0dd4ba3
 SHA1: 2c90f323da60de166350cf7a9f6ccf16b12a060e
 SHA256: 8e9fce63f4f2b6c2f3844d77b0f95a3de41ae6c4d06333da55ea77f538ac63b4
 SHA512: d15536572c8e98c1184f4b78b3dd45192646dd4bf466ff90b30f2f7182e255d072715fe501193ee7709858c0d4ff18abd5e72a3c24496358c5f0d61d8394a6b3
+Homepage: https://xombie-os.pages.dev/
+Description: Xombie OS extras: Zombie pet and Ghost Analyzer
+ The ASCII graveyard Zombie and the Wi-Fi field Ghost Analyzer.
+
+Package: xombie-extras
+Architecture: all
+Version: 1.8.0
+Priority: optional
+Section: misc
+Maintainer: Xombi3 <Xombi3@users.noreply.github.com>
+Installed-Size: 56
+Depends: xombie-hub (= 1.8.0)
+Filename: pool/main/x/xombie-extras_1.8.0_all.deb
+Size: 17560
+MD5sum: 66680c84830b8e074fce6e70c14c9b08
+SHA1: 368c88e3b2fc2922c886e22e7ee51bd1d75d91b9
+SHA256: 686d032d2413a685deadd98ca385bbfb7d140a296f7cdb1d20a628f2640d169c
+SHA512: fbe62ae87d3f121406fee46646afcdb544177ce80562928b82ef0c90a0e0528759d4b998382abffd51aedfe30d4455ac34ab35d2493fdb48e0997c1124bb2bff
 Homepage: https://xombie-os.pages.dev/
 Description: Xombie OS extras: Zombie pet and Ghost Analyzer
  The ASCII graveyard Zombie and the Wi-Fi field Ghost Analyzer.
@@ -214,6 +250,24 @@ Homepage: https://xombie-os.pages.dev/
 Description: Xombie OS Hub, Settings and Rise
  The full-screen home screen, Settings, the Cardputer app runner and the Rise over-the-air updater, with icons and themes.
 
+Package: xombie-hub
+Architecture: all
+Version: 1.8.0
+Priority: optional
+Section: misc
+Maintainer: Xombi3 <Xombi3@users.noreply.github.com>
+Installed-Size: 13054
+Depends: xombie-base (= 1.8.0), python3-gi-cairo, grim
+Filename: pool/main/x/xombie-hub_1.8.0_all.deb
+Size: 928080
+MD5sum: f8e3c4b1e1650d7c6193c64caf8c2270
+SHA1: d6577e04cea951a05578bb239545893e2c3166ec
+SHA256: 4822ad36cb0d04ec281dee9c5e09d619fb4ace96952ea594587a7a316d0e8f45
+SHA512: 88974965532a3220712ceaf7b523ea65a15ef505f8be55976d6a70a1adc8c6afefd25f77b54150ee30de69659f3777192578c19b6099d0a92f2e9ac38f705d38
+Homepage: https://xombie-os.pages.dev/
+Description: Xombie OS Hub, Settings and Rise
+ The full-screen home screen, Settings, the Cardputer app runner and the Rise over-the-air updater, with icons and themes.
+
 Package: xombie
 Architecture: all
 Version: 1.5.0
@@ -282,6 +336,24 @@ MD5sum: 847849c6c2706a7f75352f12f5a53c16
 SHA1: 55cf8a14896b3059bd2eefec408d8b5f6844422a
 SHA256: bb2ed02a5299dd1e010f5112ee1dd132bf1cd2b4ea84de32743dbe949fe4e793
 SHA512: 1c288e341b074be81c41520fdd0fece55640d868dd275c7a45a0bbed1f369c0bce6703f26b3804c0aff04ae0e568a1b66397a98e9e3a45d771034c462eeb6dc7
+Homepage: https://xombie-os.pages.dev/
+Description: Xombie OS: the operating system that refuses to die
+ Metapackage for the complete Xombie OS on the HackberryPi Zero. Upgrading this package upgrades Xombie OS.
+
+Package: xombie
+Architecture: all
+Version: 1.8.0
+Priority: optional
+Section: misc
+Maintainer: Xombi3 <Xombi3@users.noreply.github.com>
+Installed-Size: 1
+Depends: xombie-base (= 1.8.0), xombie-hub (= 1.8.0), xombie-extras (= 1.8.0)
+Filename: pool/main/x/xombie_1.8.0_all.deb
+Size: 852
+MD5sum: 1d4f92a3d02510a120bf0ad997f410ad
+SHA1: ceffa7b5a26b28a0f1263c30c99378721a6c44a7
+SHA256: bd4351b9248e8053eb69a04181e5ea9fe37b8f8d66e844c22e609d3a27f13058
+SHA512: 10c891ff5a43094e049c58eef1110a1e1bb0d73009023cc7a22722bd8e07e2d30288079e2cc73bdc06779621fc9760812f01131bb8cf4531345e3bd90348dd0f
 Homepage: https://xombie-os.pages.dev/
 Description: Xombie OS: the operating system that refuses to die
  Metapackage for the complete Xombie OS on the HackberryPi Zero. Upgrading this package upgrades Xombie OS.
