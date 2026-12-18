@@ -6,9 +6,6 @@
 - **Hold key 1 to go home.** Hold the Call key (left of the trackpad) for a second to jump back to the Hub from any app. A tap is still OK.
 - **Ready for the trackpad keys.** If keys 2-4 are mapped to F13-F15 in VIAL, they become Hub / Power menu / screenshot, Back / close app, and screen off / TV switch.
 
-**Fixed**
-- The low-level "runner" login loop is gone, and the HDMI switcher can swap screens with the cable in.
-
 **Install**
 - New card: flash `Xombie-OS-1.8-HackberryPi-Zero.img.xz` with Raspberry Pi Imager ("Use custom") or balenaEtcher. Login `xombie` / `xombie`.
 - On 1.5 or newer: Hub > Settings > Rise.
