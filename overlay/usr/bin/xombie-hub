@@ -910,20 +910,43 @@ class Hub(Gtk.ApplicationWindow):
             note = "Nothing learned yet. Switch Mode to teach."
         return rows, note
 
+    def ir_big(self, text, color="#8cff5a"):
+        """IR status in big letters where the page note is, so it can be read at arm's length."""
+        lab = self.lists["opts"][1]
+        lab.set_markup(f'<span size="x-large" weight="bold" foreground="{color}">{GLib.markup_escape_text(text)}</span>')
+
     def ir_press(self, dev, button, teach):
         if teach:
-            self.flash(f"Point your {dev} remote at the blaster and press {button}...", 15)
+            left = [15]
+
+            def tick():
+                if left[0] <= 0 or not getattr(self, "ir_busy", False) or self.opt_page != "irdev":
+                    return False
+                self.ir_big(f"Point your {dev} remote here and press {button}   {left[0]}", "#c79bff")
+                left[0] -= 1
+                return True
+            self.ir_busy = True
+            tick()
+            GLib.timeout_add(1000, tick)
+        else:
+            self.ir_big(f"Sending {button}...", "#c79bff")
         args = ("learn" if teach else "send", dev, button)
 
         def work():
             r = self.ir(*args)
+
             def done():
+                self.ir_busy = False
                 if r.get("ok"):
-                    self.flash(f"Learned {button}" if teach else f"{button} sent", 3)
-                    if teach and self.opt_page == "irdev":
-                        self.show_opts("irdev")
+                    msg = f"✓ Learned {button}" if teach else f"✓ {button} sent"
+                    if teach:
+                        self.show_opts("irdev")            # refills the list off-thread, then shows the message
+                        GLib.timeout_add(1500, lambda: self.ir_big(msg) and False)
+                    self.ir_big(msg)
+                    log("ir", args, "ok")
                 else:
-                    self.flash(r.get("error", "IR blaster problem"), 5)
+                    self.ir_big("✗ " + r.get("error", "IR blaster problem"), "#ff5a6e")
+                    log("ir", args, "failed:", r.get("error"))
                 return False
             GLib.idle_add(done)
         threading.Thread(target=work, daemon=True).start()
