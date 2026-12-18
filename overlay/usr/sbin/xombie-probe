@@ -1,0 +1,118 @@
+#!/usr/bin/python3
+"""Xombie OS hardware probe: what battery chip and which key codes does this HackberryPi have?
+
+Run from Terminal:  sudo xombie-probe
+Saves everything to the boot drive: xombie-logs/probe.txt
+"""
+import fcntl
+import glob
+import os
+import select
+import struct
+import subprocess
+import time
+
+OUT = "/boot/firmware/xombie-logs/probe.txt"
+lines = []
+
+
+def say(msg=""):
+    print(msg, flush=True)
+    lines.append(msg)
+
+
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+say(f"Xombie probe {time.strftime('%Y-%m-%d %H:%M:%S')}  {read('/etc/xombie-release')}")
+say(f"model: {read('/proc/device-tree/model').rstrip(chr(0))}")
+
+# ---------------------------------------------------------------- battery
+say("\n== power supplies (kernel)")
+for d in sorted(glob.glob("/sys/class/power_supply/*")):
+    vals = {k: read(f"{d}/{k}") for k in ("type", "status", "capacity", "voltage_now", "online")}
+    say(f"  {os.path.basename(d)}: {vals}")
+if not glob.glob("/sys/class/power_supply/*"):
+    say("  none")
+
+say("\n== I2C buses and devices")
+subprocess.run(["modprobe", "i2c-dev"], check=False)
+I2C_SLAVE_FORCE = 0x0706
+for bus in sorted(glob.glob("/dev/i2c-*"), key=lambda p: int(p.rsplit("-", 1)[1])):
+    name = read(f"/sys/class/i2c-dev/{os.path.basename(bus)}/name")
+    found = []
+    try:
+        fd = os.open(bus, os.O_RDWR)
+    except OSError as e:
+        say(f"  {bus} ({name}): cannot open: {e}")
+        continue
+    for addr in range(0x08, 0x78):
+        try:
+            fcntl.ioctl(fd, I2C_SLAVE_FORCE, addr)
+            os.read(fd, 1)
+            found.append(addr)
+        except OSError:
+            pass
+    os.close(fd)
+    say(f"  {bus} ({name}): {' '.join(hex(a) for a in found) or 'nothing'}")
+    # 0x36 is the usual fuel gauge (MAX17048); read its version + charge if it is there
+    if 0x36 in found:
+        try:
+            fd = os.open(bus, os.O_RDWR)
+            fcntl.ioctl(fd, I2C_SLAVE_FORCE, 0x36)
+            for reg, label in ((0x08, "version"), (0x04, "SOC"), (0x02, "VCELL")):
+                os.write(fd, bytes([reg]))
+                hi, lo = os.read(fd, 2)
+                say(f"    0x36 reg {reg:#04x} {label}: {hi:#04x} {lo:#04x}")
+            os.close(fd)
+        except OSError as e:
+            say(f"    0x36 read failed: {e}")
+
+say("\n== GPIO / device tree hints")
+for p in ("/proc/device-tree/aliases",):
+    if os.path.isdir(p):
+        say("  aliases: " + " ".join(sorted(os.listdir(p))))
+say("  config: " + " | ".join(l for l in read("/boot/firmware/config.txt").splitlines()
+                              if l.startswith(("dtoverlay", "dtparam"))))
+
+# ---------------------------------------------------------------- keys
+say("\n== keys")
+devs = {}
+for ev in sorted(glob.glob("/dev/input/event*")):
+    name = read(f"/sys/class/input/{os.path.basename(ev)}/device/name")
+    try:
+        devs[os.open(ev, os.O_RDONLY | os.O_NONBLOCK)] = (ev, name)
+        say(f"  {ev}: {name}")
+    except OSError:
+        pass
+
+print("\nPress each key around the trackpad, slowly, one at a time:")
+print("   Call (green)   Menu (BlackBerry)   Back   End (red)")
+print("then anything else you are curious about. Listening for 30 seconds...\n")
+fmt = "llHHi"
+size = struct.calcsize(fmt)
+end = time.time() + 30
+while time.time() < end:
+    r, _, _ = select.select(list(devs), [], [], 0.5)
+    for fd in r:
+        try:
+            data = os.read(fd, size * 16)
+        except OSError:
+            continue
+        for i in range(0, len(data) - size + 1, size):
+            _, _, typ, code, value = struct.unpack(fmt, data[i:i + size])
+            if typ == 1 and value in (1, 0):          # EV_KEY press / release
+                say(f"  key {code:>4} {'down' if value else 'up  '}  from {devs[fd][1]}")
+            elif typ == 4 and code == 4:             # EV_MSC scan code
+                say(f"  scan {value:#x}  from {devs[fd][1]}")
+
+os.makedirs(os.path.dirname(OUT), exist_ok=True)
+with open(OUT, "w") as f:
+    f.write("\n".join(lines) + "\n")
+os.sync()
+print(f"\nSaved to the boot drive: xombie-logs/probe.txt  (put the card in the PC)")
