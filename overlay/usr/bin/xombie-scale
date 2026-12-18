@@ -3,6 +3,10 @@
 # Scale comes from /var/lib/xombie/scale (set with Xombie Hub > Text size).
 SCALE=$(cat /var/lib/xombie/scale 2>/dev/null)
 case "$SCALE" in 1|1.25|1.5|1.75|2) ;; *) SCALE=1.5 ;; esac
+# docked to a TV: xombie-hdmi owns the screens (it scales the TV to match)
+if [ "$(cat "${XDG_RUNTIME_DIR:-/tmp}/xombie-hdmi.state" 2>/dev/null)" = docked ]; then
+    exec /usr/bin/xombie-hdmi apply
+fi
 for o in $(wlr-randr 2>/dev/null | awk '/^[^ ]/{print $1}'); do
     wlr-randr --output "$o" --scale "$SCALE"
 done

@@ -98,6 +98,26 @@ def run(cmd):
 
 CLASSIC_FILE = os.path.expanduser("~/.config/xombie/classic-desktop")
 SETUP_FILE = os.path.expanduser("~/.config/xombie/setup-done")
+HDMI_FILE = os.path.expanduser("~/.config/xombie/hdmi")
+HDMI_MODES = [("720p", "720p"), ("1080p", "1080p (slower)"), ("auto", "TV's choice")]
+
+
+def hdmi_conf():
+    conf = {"enabled": "yes", "mode": "720p", "sound": "tv"}
+    for line in read(HDMI_FILE, "").splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            conf[k.strip()] = v.strip()
+    return conf
+
+
+def hdmi_set(key, value):
+    conf = hdmi_conf()
+    conf[key] = value
+    os.makedirs(os.path.dirname(HDMI_FILE), exist_ok=True)
+    with open(HDMI_FILE, "w") as f:
+        f.write("".join(f"{k}={v}\n" for k, v in conf.items()))
+    subprocess.Popen(["/usr/bin/xombie-hdmi", "apply"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def sh(cmd, timeout=10):
@@ -318,6 +338,10 @@ class Hub(Gtk.ApplicationWindow):
         geo = mon.get_geometry() if mon else None
         self.set_default_size(geo.width if geo else 480, geo.height if geo else 480)
         self.fullscreen()                       # above the panel: the Hub is the whole screen
+        # HDMI plugged in or out: the Hub moves to the other screen; fill it again
+        disp = Gdk.Display.get_default()
+        disp.connect("monitor-added", lambda *_: GLib.timeout_add(600, self.refit))
+        disp.connect("monitor-removed", lambda *_: GLib.timeout_add(600, self.refit))
         if os.path.exists(f"{ICONS}/hub.png"):
             self.set_icon_from_file(f"{ICONS}/hub.png")
         self.lists, self.grids = {}, {}
@@ -657,6 +681,11 @@ class Hub(Gtk.ApplicationWindow):
                  lambda: sh(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]) and None)], \
             "" if vol is not None else "No audio output was found."
 
+    def refit(self):
+        self.unfullscreen()
+        GLib.timeout_add(150, lambda: self.fullscreen() or False)
+        return False
+
     # display
     def opts_display(self):
         bl = backlight()
@@ -675,7 +704,20 @@ class Hub(Gtk.ApplicationWindow):
                   lambda: self.next_theme() or None),
                  ("Text size", dict(SIZES).get(read(SCALE_FILE, "1.5"), "Large"),
                   lambda: self.next_size() or None)]
-        return rows, ("" if bl else "This screen has no brightness control (it is either on or off).")
+        hc = hdmi_conf()
+        modes = [m for m, _ in HDMI_MODES]
+        nxt = modes[(modes.index(hc["mode"]) + 1) % len(modes)] if hc["mode"] in modes else "720p"
+        rows += [("TV (HDMI)", sh(["/usr/bin/xombie-hdmi", "status"]).strip() or "not connected", None),
+                 ("Use the TV when plugged in", hc["enabled"],
+                  lambda: hdmi_set("enabled", "no" if hc["enabled"] == "yes" else "yes") or None),
+                 ("TV resolution", dict(HDMI_MODES).get(hc["mode"], hc["mode"]),
+                  lambda: hdmi_set("mode", nxt) or "Switching the TV..."),
+                 ("TV sound", "on the TV" if hc["sound"] == "tv" else "stays here",
+                  lambda: hdmi_set("sound", "keep" if hc["sound"] == "tv" else "tv") or None)]
+        note = "Plug in a mini-HDMI cable and everything moves to the TV; unplug to come back."
+        if not bl:
+            note = "This screen has no brightness control. " + note
+        return rows, note
 
     # date & time
     ZONES = [("America/New_York", "Eastern"), ("America/Chicago", "Central"), ("America/Denver", "Mountain"),

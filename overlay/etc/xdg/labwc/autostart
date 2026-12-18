@@ -4,4 +4,4 @@ rm -f "$XDG_RUNTIME_DIR/xombie-hub-ready"
 sudo -n /usr/sbin/xombie-desktop session-start >/dev/null 2>&1 &
 /usr/bin/xombie-scale >/dev/null 2>&1 &
 /usr/bin/xombie-desktop-parts >/dev/null 2>&1 &
-/usr/bin/kanshi >/dev/null 2>&1 &
+/usr/bin/xombie-hdmi >/dev/null 2>&1 &

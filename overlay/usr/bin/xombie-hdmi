@@ -1,0 +1,140 @@
+#!/bin/sh
+# Xombie OS: HDMI out. Plug in a TV and everything moves there (the 4" screen turns off);
+# unplug and it comes back. The HackberryPi keyboard and trackpad keep working either way.
+#
+#   xombie-hdmi            watch for the cable (started by the labwc autostart)
+#   xombie-hdmi apply      put the screens right for the cable as it is now
+#   xombie-hdmi status     print "connected 1280x720" or "not connected"
+#
+# Settings (written by Hub > Settings > Display) in ~/.config/xombie/hdmi:
+#   mode=720p|1080p|auto      sound=tv|keep      enabled=yes|no
+# Log: $XDG_RUNTIME_DIR/xombie-hdmi.log
+
+CONF="$HOME/.config/xombie/hdmi"
+LOG="${XDG_RUNTIME_DIR:-/tmp}/xombie-hdmi.log"
+STATE="${XDG_RUNTIME_DIR:-/tmp}/xombie-hdmi.state"
+
+conf() { v=$(sed -n "s/^$1=//p" "$CONF" 2>/dev/null | tail -1); echo "${v:-$2}"; }
+log() { echo "$(date +%T) $*" >> "$LOG"; }
+
+# the cable, from the kernel (no compositor needed)
+hdmi_plugged() {
+    for s in /sys/class/drm/card*-HDMI-A-*/status; do
+        [ -f "$s" ] && [ "$(cat "$s")" = connected ] && return 0
+    done
+    return 1
+}
+
+# output names as labwc knows them
+outputs() { wlr-randr 2>/dev/null | awk '/^[^ ]/{print $1}'; }
+hdmi_out() { outputs | grep -m1 '^HDMI'; }
+panel_out() { outputs | grep -v '^HDMI' | head -1; }
+
+scale() {
+    s=$(cat /var/lib/xombie/scale 2>/dev/null)
+    case "$s" in 1|1.25|1.5|1.75|2) ;; *) s=1.5 ;; esac
+    echo "$s"
+}
+
+# the TV mode to ask for, falling back to whatever the TV prefers
+pick_mode() {
+    out=$1; want=$(conf mode 720p)
+    modes=$(wlr-randr --output "$out" 2>/dev/null | sed -n 's/^ *\([0-9]*x[0-9]*\) px, \([0-9.]*\) Hz.*/\1@\2/p')
+    case "$want" in
+        1080p) pat='^1920x1080@\(60\|59\)' ;;
+        auto)  pat='' ;;
+        *)     pat='^1280x720@\(60\|59\)' ;;
+    esac
+    m=""; [ -n "$pat" ] && m=$(echo "$modes" | grep -m1 "$pat")
+    [ -z "$m" ] && m=$(wlr-randr --output "$out" 2>/dev/null | sed -n 's/^ *\([0-9]*x[0-9]*\) px, \([0-9.]*\) Hz.*preferred.*/\1@\2/p' | head -1)
+    echo "$m"
+}
+
+# 1080p gets a bigger scale so the Hub is the same size on the TV as at 720p
+tv_scale() {
+    s=$(scale)
+    case "$1" in 1920x*|2560x*|3840x*) echo "$s" | awk '{printf "%.2f", $1 * 1.5}' ;; *) echo "$s" ;; esac
+}
+
+sound_to_tv() {
+    [ "$(conf sound tv)" = tv ] || return 0
+    sink=$(pactl list short sinks 2>/dev/null | awk 'tolower($2) ~ /hdmi/ {print $2; exit}')
+    [ -n "$sink" ] || return 0
+    pactl get-default-sink 2>/dev/null > "$STATE.sink"
+    pactl set-default-sink "$sink" && log "sound -> $sink"
+}
+
+sound_back() {
+    prev=$(cat "$STATE.sink" 2>/dev/null); rm -f "$STATE.sink"
+    cur=$(pactl get-default-sink 2>/dev/null)
+    case "$cur" in *hdmi*|*HDMI*) ;; *) return 0 ;; esac
+    [ -z "$prev" ] && prev=$(pactl list short sinks 2>/dev/null | awk 'tolower($2) !~ /hdmi/ {print $2; exit}')
+    [ -n "$prev" ] && pactl set-default-sink "$prev" && log "sound -> $prev"
+}
+
+dock() {
+    # labwc adds the TV as an output a moment after the cable goes in
+    i=0; tv=$(hdmi_out)
+    while [ -z "$tv" ] && [ $i -lt 10 ]; do sleep 0.5; i=$((i + 1)); tv=$(hdmi_out); done
+    panel=$(panel_out)
+    [ -n "$tv" ] || { log "cable in, but labwc shows no HDMI output"; undock; return 1; }
+    m=$(pick_mode "$tv")
+    s=$(tv_scale "${m%@*}")
+    # turn the TV on first; only turn the 4" screen off once the TV really took the picture
+    if [ -n "$m" ]; then
+        wlr-randr --output "$tv" --on --mode "$m" --scale "$s" >> "$LOG" 2>&1
+    else
+        wlr-randr --output "$tv" --on --scale "$s" >> "$LOG" 2>&1
+    fi
+    if wlr-randr 2>/dev/null | awk -v o="$tv" '$1==o{f=1} f&&/Enabled:/{print $2; exit}' | grep -q yes; then
+        [ -n "$panel" ] && wlr-randr --output "$panel" --off >> "$LOG" 2>&1
+        echo docked > "$STATE"
+        log "docked: $tv ${m:-preferred} scale $s (panel ${panel:-none} off)"
+        sound_to_tv
+    else
+        log "TV did not come on; staying on the 4\" screen"
+        undock
+    fi
+}
+
+undock() {
+    panel=$(panel_out); tv=$(hdmi_out)
+    # the 4" screen always comes back first, so the device is never left dark
+    [ -n "$panel" ] && wlr-randr --output "$panel" --on --scale "$(scale)" >> "$LOG" 2>&1
+    [ -n "$tv" ] && wlr-randr --output "$tv" --off >> "$LOG" 2>&1
+    [ "$(cat "$STATE" 2>/dev/null)" = docked ] && log "undocked: back on ${panel:-the 4\" screen}"
+    echo handheld > "$STATE"
+    sound_back
+}
+
+apply() {
+    if [ "$(conf enabled yes)" = yes ] && hdmi_plugged; then dock; else undock; fi
+}
+
+case "${1:-watch}" in
+    apply) apply ;;
+    status)
+        if hdmi_plugged; then
+            tv=$(hdmi_out)
+            cur=$(wlr-randr --output "$tv" 2>/dev/null | sed -n 's/^ *\([0-9]*x[0-9]*\) px.*current.*/\1/p' | head -1)
+            echo "connected${cur:+ $cur}"
+        else
+            echo "not connected"
+        fi ;;
+    watch)
+        # one watcher per session
+        exec 9> "${XDG_RUNTIME_DIR:-/tmp}/xombie-hdmi.lock"
+        flock -n 9 || exit 0
+        log "watching for HDMI"
+        sleep 2; apply
+        last=$(hdmi_plugged && echo in || echo out)
+        # the kernel announces cable changes on the drm subsystem; check every 5 s as well,
+        # in case an event is missed
+        { udevadm monitor --udev --subsystem-match=drm 2>/dev/null & while sleep 5; do echo tick; done; } |
+        while read -r _; do
+            now=$(hdmi_plugged && echo in || echo out)
+            [ "$now" = "$last" ] && continue
+            last=$now; log "cable $now"; sleep 1; apply
+        done ;;
+    *) echo "usage: xombie-hdmi [watch|apply|status]" >&2; exit 2 ;;
+esac
