@@ -268,6 +268,61 @@ def cardputer_apps():
     return sorted(apps, key=lambda a: a[0].lower())
 
 
+PINS_FILE = os.path.expanduser("~/.config/xombie/pinned")
+KNOWN_FILE = os.path.expanduser("~/.config/xombie/known-apps")
+
+
+def app_icon(base):
+    """The app's own icon if its .desktop file points at a picture, else None."""
+    try:
+        for line in open(os.path.join(APPLAUNCH_APPS, base), encoding="utf-8", errors="replace"):
+            if line.startswith("Icon="):
+                icon = line[5:].strip()
+                if os.path.isabs(icon) and os.path.exists(icon):
+                    return icon
+    except OSError:
+        pass
+    return None
+
+
+def read_list(path):
+    return [l.strip() for l in read(path, "").splitlines() if l.strip()]
+
+
+def write_list(path, items):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write("".join(i + "\n" for i in items))
+
+
+def sync_pins():
+    """Pin Store apps to the Hub as they are installed; drop pins of removed apps.
+    Returns the pinned [(name, base)] in pin order."""
+    apps = dict((base, name) for name, base in cardputer_apps())
+    known = set(read_list(KNOWN_FILE))
+    first_run = not os.path.exists(KNOWN_FILE)
+    pins = [b for b in read_list(PINS_FILE) if b in apps]
+    for base in sorted(apps, key=lambda b: apps[b].lower()):
+        if base not in known and base not in pins:     # newly installed (or everything, the first time)
+            pins.append(base)
+            log("pinned", base, "(first run)" if first_run else "")
+    if set(apps) != known:
+        write_list(KNOWN_FILE, sorted(apps))
+    if pins != read_list(PINS_FILE):
+        write_list(PINS_FILE, pins)
+    return [(apps[b], b) for b in pins]
+
+
+def toggle_pin(base):
+    pins = read_list(PINS_FILE)
+    if base in pins:
+        pins.remove(base)
+    else:
+        pins.append(base)
+    write_list(PINS_FILE, pins)
+    return base in pins
+
+
 RUN_LOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "xombie-run.lock")
 
 
@@ -373,20 +428,8 @@ class Hub(Gtk.ApplicationWindow):
         outer.pack_end(hwrap, False, False, 0)
 
         self.theme_tile = self.size_tile = None
-        self.stack.add_named(self.grid_page("home", None, [
-            ("Store", "Get apps", "graveyard", self.open_store),
-            ("My Apps", "Installed", "hub", self.show_mine),
-            ("Browser", "Web", "browser", lambda: self.launch_cmd(["/usr/bin/xombie-browser"], "Browser")),
-            ("Files", "Documents", "files", lambda: self.launch_cmd(["pcmanfm"], "Files")),
-            ("Terminal", "Command line", "terminal", lambda: self.flash("Opening Terminal..." if terminal("xombie-fetch; exec bash", "Terminal", hold=False) else "Could not open Terminal")),
-            ("Zombie", "Graveyard pet", "zombie", lambda: self.launch_cmd(
-                ["/usr/bin/xombie-zombie"], "Zombie")),
-            ("Ghost", "Analyzer", "ghost", lambda: self.launch_cmd(
-                ["/usr/bin/xombie-ghost"], "Ghost")),
-            ("Wi-Fi", "Networks", "wifi", lambda: self.show_wifi()),
-            ("Settings", "Everything", "settings", lambda: self.goto("settings")),
-            ("Power", "Shut down", "updates", lambda: self.goto("power")),
-        ]), "home")
+        self.pins = sync_pins()
+        self.stack.add_named(self.grid_page("home", None, self.home_tiles()), "home")
         self.stack.add_named(self.grid_page("settings", "Settings", [
             ("Rise", "Xombie updates", "updates", lambda: self.launch_cmd(["/usr/bin/xombie-rise"], "Rise")),
             ("Wi-Fi", "Networks", "wifi", lambda: self.show_wifi()),
@@ -428,6 +471,47 @@ class Hub(Gtk.ApplicationWindow):
         GLib.timeout_add_seconds(30, self.update_net)
         GLib.timeout_add_seconds(120, self.rise_check)          # look for a Xombie update once online
 
+    def home_tiles(self):
+        base = [
+            ("Store", "Get apps", "graveyard", self.open_store),
+            ("My Apps", "Installed", "hub", self.show_mine),
+            ("Browser", "Web", "browser", lambda: self.launch_cmd(["/usr/bin/xombie-browser"], "Browser")),
+            ("Files", "Documents", "files", lambda: self.launch_cmd(["pcmanfm"], "Files")),
+            ("Terminal", "Command line", "terminal", lambda: self.flash("Opening Terminal..." if terminal("xombie-fetch; exec bash", "Terminal", hold=False) else "Could not open Terminal")),
+            ("Zombie", "Graveyard pet", "zombie", lambda: self.launch_cmd(
+                ["/usr/bin/xombie-zombie"], "Zombie")),
+            ("Ghost", "Analyzer", "ghost", lambda: self.launch_cmd(
+                ["/usr/bin/xombie-ghost"], "Ghost")),
+        ]
+        pinned = [(name, "Store app", app_icon(b) or "graveyard", lambda e=(name, b): self.run_app(e))
+                  for name, b in self.pins]
+        rest = [            ("Wi-Fi", "Networks", "wifi", lambda: self.show_wifi()),
+            ("Settings", "Everything", "settings", lambda: self.goto("settings")),
+            ("Power", "Shut down", "updates", lambda: self.goto("power")),
+        ]
+        return base + pinned + rest
+
+    def refresh_pins(self):
+        """Rebuild the home page when Store apps were installed, removed, pinned or unpinned."""
+        pins = sync_pins()
+        if pins == self.pins:
+            return
+        added = [n for n, b in pins if (n, b) not in self.pins]
+        self.pins = pins
+        showing_home = self.stack.get_visible_child_name() == "home"
+        old = self.stack.get_child_by_name("home")
+        page = self.grid_page("home", None, self.home_tiles())
+        page.show_all()
+        self.stack.add_named(page, "home_new")
+        if showing_home:
+            self.stack.set_visible_child(page)
+        self.stack.remove(old)
+        self.stack.child_set_property(page, "name", "home")
+        if showing_home:
+            self.grids["home"][0].grab_focus()
+        if added:
+            self.flash(f"{added[0]} risen to the Hub" if len(added) == 1 else f"{len(added)} apps risen to the Hub")
+
     # --------------------------------------------------------- builders ---
     def scroller(self, child, focus_owner):
         sc = Gtk.ScrolledWindow()
@@ -450,10 +534,13 @@ class Hub(Gtk.ApplicationWindow):
             b = Gtk.Button()
             b.get_style_context().add_class("tile")
             v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER)
-            path = f"{ICONS}/{icon}.png"
+            path = icon if os.path.isabs(icon) else f"{ICONS}/{icon}.png"
             if os.path.exists(path):
-                img = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_size(path, 36, 36))
-                v.pack_start(img, False, False, 0)
+                try:
+                    img = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_size(path, 36, 36))
+                    v.pack_start(img, False, False, 0)
+                except GLib.Error:
+                    pass
             b.name_label = label(ttl, "name", xalign=0.5)
             b.sub_label = label(sub, "sub", xalign=0.5)
             v.pack_start(b.name_label, False, False, 0)
@@ -898,6 +985,8 @@ class Hub(Gtk.ApplicationWindow):
         if bat:
             parts.append(bat)
         self.status.set_text("   ·   ".join(parts))
+        if not app_window_open():
+            self.refresh_pins()
         return True
 
     # ---------------------------------------------------------- settings --
@@ -936,8 +1025,9 @@ class Hub(Gtk.ApplicationWindow):
     # ------------------------------------------------------------ apps ---
     def show_mine(self):
         apps = cardputer_apps()
-        self.set_rows("mine", [(a[0], "", a) for a in apps])
-        self.lists["mine"][1].set_text("" if apps else "No apps yet. Open the Store to get some.")
+        pins = read_list(PINS_FILE)
+        self.set_rows("mine", [(a[0], "on Hub" if a[1] in pins else "", a) for a in apps])
+        self.lists["mine"][1].set_text("P = pin / unpin on the Hub" if apps else "No apps yet. Open the Store to get some.")
         self.goto("mine")
 
     def show_all_apps(self):
@@ -1158,6 +1248,13 @@ class Hub(Gtk.ApplicationWindow):
         if ch == "q" or key in (Gdk.KEY_Escape, Gdk.KEY_BackSpace):
             if page != "home":
                 self.back()
+            return True
+        if ch == "p" and page == "mine" and focus is not None and hasattr(focus, "data"):
+            name, base = focus.data
+            on = toggle_pin(base)
+            self.flash(f"{name} {'pinned to' if on else 'unpinned from'} the Hub")
+            self.refresh_pins()
+            self.show_mine()
             return True
         if ch in ("f", "/") and page in self.lists:
             entry = self.lists[page][0]
