@@ -284,8 +284,11 @@ def app_icon(base):
         for line in open(os.path.join(APPLAUNCH_APPS, base), encoding="utf-8", errors="replace"):
             if line.startswith("Icon="):
                 icon = line[5:].strip()
-                if os.path.isabs(icon) and os.path.exists(icon):
-                    return icon
+                # Store apps name their icon relative to the launcher's folder (share/images/x.png)
+                for path in (icon, os.path.join(os.path.dirname(APPLAUNCH_APPS), icon),
+                             os.path.join(os.path.dirname(APPLAUNCH_APPS), "share", "images", icon)):
+                    if os.path.isabs(path) and os.path.isfile(path):
+                        return path
     except OSError:
         pass
     return None
