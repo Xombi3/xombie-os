@@ -951,7 +951,7 @@ class Hub(Gtk.ApplicationWindow):
                 return False
             GLib.idle_add(done)
         threading.Thread(target=work, daemon=True).start()
-        return None
+        return "navigated"                               # keep the page (and the big status) as it is
 
     # ------------------------------------------------------------------ BLE Scanner
     def opts_ble(self):
@@ -982,14 +982,14 @@ class Hub(Gtk.ApplicationWindow):
         last = getattr(self, "ble_last", (None, 0))
         if dev["paired"]:
             self.ir_big(text + ". Already paired.", "#e9e4f5")
-            return None
+            return "navigated"
         if last[0] == dev["address"] and now - last[1] < 6:
             self.ble_last = (None, 0)
             self.ir_big(f"Pairing with {dev['name'] or 'it'}... put it in pairing mode", "#c79bff")
             return self.bt_pair(dev["address"])()
         self.ble_last = (dev["address"], now)
         self.ir_big(text + ".  Enter again to pair.", "#e9e4f5")
-        return None
+        return "navigated"
 
     def opts_news(self):
         items = whats_new()
