@@ -26,6 +26,13 @@ if [ -f /etc/lightdm/lightdm.conf ] && [ -n "$user" ]; then
         /etc/lightdm/lightdm.conf
 fi
 
+# --- HDMI out: ask a TV for 720p from the start of boot (the boot picture is drawn to fit it)
+for c in /boot/firmware/cmdline.txt /boot/cmdline.txt; do
+    [ -f "$c" ] || continue
+    grep -q 'video=HDMI-A-1' "$c" || sed -i '1s/$/ video=HDMI-A-1:1280x720@60/' "$c"
+    break
+done
+
 # --- leftovers from the stock first boot
 rm -f /etc/lightdm/lightdm.conf.d/99-cardputerzero-firstboot.conf \
       /etc/modprobe.d/rfkill_default.conf \
