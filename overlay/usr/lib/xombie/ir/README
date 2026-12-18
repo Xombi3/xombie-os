@@ -1,0 +1,3 @@
+ocrustar.py: open-source driver for the Ocrustar / ElkSmart USB IR blaster (VID 045C),
+from https://github.com/deadboy18/Ocrustar-USB-IR (MIT License, see LICENSE-ocrustar).
+Used unchanged by /usr/bin/xombie-ir.

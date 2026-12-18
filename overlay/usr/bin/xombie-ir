@@ -1,0 +1,135 @@
+#!/usr/bin/python3
+"""Xombie OS IR Remote: teach the USB IR blaster your remotes, then use them from the Hub or Xombie Link.
+
+    xombie-ir status                     is the blaster plugged in?   -> {"present": true}
+    xombie-ir list                       learned buttons              -> {"TV": {"Power": {...}}}
+    xombie-ir learn DEVICE BUTTON        point your remote at the blaster and press BUTTON (15 s)
+    xombie-ir send DEVICE BUTTON         send a learned button
+    xombie-ir forget DEVICE [BUTTON]     forget one button, or a whole device
+
+Learned buttons live in ~/.config/xombie/remotes.json (raw timings + carrier frequency).
+Driver: /usr/lib/xombie/ir/ocrustar.py (open source, MIT; see README there).
+Prints one JSON object; exit code 0 = ok.
+"""
+import contextlib
+import fcntl
+import io
+import json
+import os
+import sys
+import time
+
+sys.path.insert(0, os.environ.get("XOMBIE_IR_LIB", "/usr/lib/xombie/ir"))
+STORE = os.path.expanduser("~/.config/xombie/remotes.json")
+LOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "xombie-ir.lock")
+
+DEVICES = ["TV", "Soundbar", "AC", "Streaming box", "Projector", "Fan", "Lights", "Other"]
+BUTTONS = ["Power", "Volume +", "Volume -", "Mute", "Channel +", "Channel -", "Input",
+           "Up", "Down", "Left", "Right", "OK", "Back", "Home", "Menu", "Play / Pause",
+           "Temp +", "Temp -", "Mode", "Fan speed", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
+
+
+def out(obj, code=0):
+    print(json.dumps(obj), file=sys.__stdout__, flush=True)   # never into the driver's muted output
+    sys.exit(code)
+
+
+def load():
+    try:
+        with open(STORE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save(data):
+    os.makedirs(os.path.dirname(STORE), exist_ok=True)
+    with open(STORE + ".tmp", "w") as f:
+        json.dump(data, f, indent=1)
+    os.replace(STORE + ".tmp", STORE)
+
+
+def driver():
+    """Import the driver quietly (it prints) and open the blaster."""
+    with contextlib.redirect_stdout(io.StringIO()):
+        try:
+            import ocrustar
+        except SystemExit:
+            out({"ok": False, "error": "the IR driver needs python3-usb (run Rise)"}, 3)
+        dev = ocrustar.OcrustarDevice()
+        try:
+            found = dev.connect()
+        except Exception as e:  # noqa: BLE001  (usb permission errors and the like)
+            out({"ok": False, "error": f"can't open the IR blaster: {e}"}, 2)
+        if not found:
+            out({"ok": False, "error": "plug the IR blaster into a top USB port"}, 2)
+        if not dev.handshake():
+            dev.close()
+            out({"ok": False, "error": "the IR blaster didn't answer; unplug it and plug it back in"}, 2)
+    return dev
+
+
+def present():
+    for d in (os.listdir("/sys/bus/usb/devices") if os.path.isdir("/sys/bus/usb/devices") else []):
+        try:
+            with open(f"/sys/bus/usb/devices/{d}/idVendor") as f:
+                if f.read().strip() == "045c":
+                    return True
+        except OSError:
+            pass
+    return False
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "status"
+    if cmd == "status":
+        out({"ok": True, "present": present(), "devices": DEVICES, "buttons": BUTTONS})
+    if cmd == "list":
+        out({"ok": True, "remotes": {d: {b: {"freq": v.get("freq", 38000)} for b, v in btns.items()}
+                                      for d, btns in load().items()}})
+    if cmd == "forget" and len(argv) >= 3:
+        data = load()
+        if len(argv) >= 4:
+            data.get(argv[2], {}).pop(argv[3], None)
+            if not data.get(argv[2]):
+                data.pop(argv[2], None)
+        else:
+            data.pop(argv[2], None)
+        save(data)
+        out({"ok": True})
+    if cmd not in ("learn", "send") or len(argv) < 4:
+        out({"ok": False, "error": __doc__.strip().splitlines()[0]}, 64)
+
+    device, button = argv[2][:40], argv[3][:40]
+    lock = open(LOCK, "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        out({"ok": False, "error": "the IR blaster is busy"}, 75)
+
+    if cmd == "send":
+        sig = load().get(device, {}).get(button)
+        if not sig:
+            out({"ok": False, "error": f"{device} {button} isn't learned yet"}, 4)
+        dev = driver()
+        with contextlib.redirect_stdout(io.StringIO()):
+            dev.transmit(sig["timings"], sig.get("freq", 38000))
+            dev.close()
+        out({"ok": True, "sent": f"{device} {button}"})
+
+    # learn
+    dev = driver()
+    with contextlib.redirect_stdout(io.StringIO()):
+        timings = dev.learn(timeout=15)
+        dev.close()
+    if not timings or len(timings) < 4:
+        out({"ok": False, "error": "no signal: hold the remote close to the blaster and press the button once"}, 5)
+    data = load()
+    data.setdefault(device, {})[button] = {"freq": 38000, "timings": [int(t) for t in timings],
+                                          "learned": time.strftime("%Y-%m-%d %H:%M")}
+    save(data)
+    out({"ok": True, "learned": f"{device} {button}", "values": len(timings)})
+
+
+if __name__ == "__main__":
+    main(sys.argv)

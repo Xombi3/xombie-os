@@ -1,0 +1,2 @@
+# Xombie OS: let the desktop user drive the Ocrustar / ElkSmart USB IR blaster (no kernel driver)
+SUBSYSTEM=="usb", ATTR{idVendor}=="045c", TAG+="uaccess", GROUP="plugdev", MODE="0664"

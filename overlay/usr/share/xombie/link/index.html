@@ -92,6 +92,7 @@
     <button data-tab="screen">Screen</button>
     <button data-tab="type">Type</button>
     <button data-tab="apps">Apps</button>
+    <button data-tab="ir">Remote</button>
     <button data-tab="backup">Backup</button>
     <button data-tab="power">Power</button>
   </nav>
@@ -156,6 +157,12 @@
       <h2>Raise an app</h2>
       <div class="row" style="margin-bottom:12px"><button id="home">Back to the Hub</button></div>
       <div class="apps" id="applist"></div>
+    </section>
+
+    <section id="ir">
+      <h2>IR Remote</h2>
+      <p class="muted" id="irnote"></p>
+      <div id="irlist"></div>
     </section>
 
     <section id="backup">
@@ -260,6 +267,7 @@ $$("nav button").forEach((b) => b.addEventListener("click", () => {
   $$("section").forEach((s) => s.classList.toggle("on", s.id === b.dataset.tab));
   if (b.dataset.tab === "files") loadFiles(cwd);
   if (b.dataset.tab === "apps") loadApps();
+  if (b.dataset.tab === "ir") loadIR();
   if (b.dataset.tab === "status") loadStatus();
   if (b.dataset.tab !== "screen") stopLive();
 }));
@@ -406,6 +414,38 @@ async function loadApps() {
   } catch (e) { if (e.message !== "login") toast(e.message); }
 }
 $("#home").onclick = () => post("/api/home").then(() => toast("Back at the Hub")).catch((e) => toast(e.message));
+
+// IR remote
+async function loadIR() {
+  try {
+    const r = await api("/api/ir");
+    const box = $("#irlist");
+    box.replaceChildren();
+    const devs = Object.keys(r.remotes);
+    $("#irnote").textContent = !r.present ? "The IR blaster isn't plugged into the HackberryPi (use a top USB port)."
+      : devs.length ? "Tap a button to send it. Point the HackberryPi's blaster at the device."
+      : "Nothing learned yet. On the HackberryPi: IR Remote > pick a device > teach it.";
+    for (const dev of devs) {
+      const card = document.createElement("div");
+      card.className = "card";
+      const h = document.createElement("div");
+      h.className = "muted"; h.style.marginBottom = "8px"; h.textContent = dev;
+      const g = document.createElement("div");
+      g.className = "apps";
+      const rank = (x) => { const i = r.order.indexOf(x); return i < 0 ? 999 : i; };
+      const names = Object.keys(r.remotes[dev]).sort((a, b) => rank(a) - rank(b));
+      for (const btn of names) {
+        const b = document.createElement("button");
+        b.textContent = btn;
+        if (btn === "Power") b.className = "warn";
+        b.onclick = async () => { try { await post("/api/ir/send", { device: dev, button: btn }); toast(`${dev}: ${btn}`); } catch (e) { toast(e.message); } };
+        g.append(b);
+      }
+      card.append(h, g);
+      box.append(card);
+    }
+  } catch (e) { if (e.message !== "login") toast(e.message); }
+}
 
 // backup
 $("#dobackup").onclick = () => {

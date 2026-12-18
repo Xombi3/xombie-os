@@ -30,7 +30,7 @@ PACKAGES = {
                         desc="Xombie OS system layer",
                         long="Services, keyboard bridge, boot animation, Cardputer app fixes, update and repair "
                              "helpers, and the Xombie identity (os-release, login banner)."),
-    "xombie-hub": dict(arch="all", depends=f"xombie-base (= {VERSION}), python3-gi-cairo, grim, wtype",
+    "xombie-hub": dict(arch="all", depends=f"xombie-base (= {VERSION}), python3-gi-cairo, grim, wtype, python3-usb",
                        desc="Xombie OS Hub, Settings and Rise",
                        long="The full-screen home screen, Settings, the Cardputer app runner and the Rise "
                             "over-the-air updater, with icons and themes."),

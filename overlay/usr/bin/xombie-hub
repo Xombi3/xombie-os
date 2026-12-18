@@ -540,6 +540,7 @@ class Hub(Gtk.ApplicationWindow):
                 ["/usr/bin/xombie-zombie"], "Zombie")),
             ("Ghost", "Analyzer", "ghost", lambda: self.launch_cmd(
                 ["/usr/bin/xombie-ghost"], "Ghost")),
+            ("IR Remote", "TV & more", "remote", lambda: self.show_opts("ir")),
         ]
         pinned = [(name, "Store app", app_icon(b) or "graveyard", lambda e=(name, b): self.run_app(e))
                   for name, b in self.pins]
@@ -757,12 +758,12 @@ class Hub(Gtk.ApplicationWindow):
     OPT_TITLES = {"setup": "Welcome to Xombie OS", "bluetooth": "Bluetooth", "btscan": "Bluetooth: nearby devices", "sound": "Sound",
                   "display": "Display", "time": "Date & time", "zones": "Time zone",
                   "storage": "Storage", "about": "About Xombie", "advanced": "Advanced",
-                  "link": "Xombie Link", "news": "What's new"}
+                  "link": "Xombie Link", "news": "What's new", "ir": "IR Remote", "irdev": "IR Remote"}
 
     def show_opts(self, page):
         self.opt_page = page
         title = self.OPT_TITLES.get(page, "Settings")
-        if page in ("bluetooth", "btscan", "storage", "about"):
+        if page in ("bluetooth", "btscan", "storage", "about", "ir", "irdev"):
             # these read the system (slow commands): fill them in off the UI thread
             self.set_rows("opts", [])
             self.lists["opts"][1].set_text("Reading...")
@@ -854,6 +855,79 @@ class Hub(Gtk.ApplicationWindow):
             note = ("Control this HackberryPi from your phone or PC on the same Wi-Fi: move files, see the screen, "
                     "type with your phone, open apps, back up your setup. Stays off until you turn it on.")
         return rows, note
+
+    # ------------------------------------------------------------------ IR Remote
+    def ir(self, *args):
+        try:
+            return json.loads(subprocess.run(["/usr/bin/xombie-ir", *args], capture_output=True, text=True,
+                                             timeout=25).stdout or "{}")
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            return {"ok": False, "error": str(e)}
+
+    def opts_ir(self):
+        st = self.ir("status")
+        learned = self.ir("list").get("remotes", {})
+        rows = [("IR blaster", "plugged in" if st.get("present") else "not found", None)]
+        for dev in st.get("devices", []):
+            n = len(learned.get(dev, {}))
+            rows.append((dev, f"{n} button{'s' if n != 1 else ''}" if n else "teach it",
+                         lambda d=dev: self.open_ir_device(d)))
+        note = ("Pick a device. Teach it by pointing that device's remote at the blaster, "
+                "then use it from here or from Xombie Link on your phone.")
+        if not st.get("present"):
+            note = "Plug the USB IR blaster into a top USB port (not the bottom USB-C). " + note
+        return rows, note
+
+    def open_ir_device(self, dev):
+        self.ir_dev = dev
+        self.ir_teach = not self.ir("list").get("remotes", {}).get(dev)     # nothing learned: start teaching
+        self.show_opts("irdev")
+        return None
+
+    def opts_irdev(self):
+        dev = getattr(self, "ir_dev", "TV")
+        teach = getattr(self, "ir_teach", False)
+        st = self.ir("status")
+        learned = self.ir("list").get("remotes", {}).get(dev, {})
+
+        def mode():
+            self.ir_teach = not self.ir_teach
+            GLib.idle_add(lambda: self.show_opts("irdev") and False)
+            return None
+        rows = [("Mode", "teach" if teach else "use", mode)]
+        buttons = st.get("buttons", []) if teach else [b for b in st.get("buttons", []) if b in learned]
+        for b in buttons + [b for b in learned if b not in st.get("buttons", [])]:
+            rows.append((b, ("learned" if b in learned else "") if teach else "",
+                         lambda b=b: self.ir_press(dev, b, teach)))
+        if teach and learned:
+            rows.append(("Forget this remote", "", lambda: (self.ir("forget", dev), self.show_opts("irdev"))[1] or
+                         f"{dev} forgotten"))
+        if teach:
+            note = f"Teach: Enter on a button, then point your {dev} remote at the blaster and press it. Mode switches back to use."
+        elif learned:
+            note = f"Enter sends the button to your {dev}. Point the blaster at it."
+        else:
+            note = "Nothing learned yet. Switch Mode to teach."
+        return rows, note
+
+    def ir_press(self, dev, button, teach):
+        if teach:
+            self.flash(f"Point your {dev} remote at the blaster and press {button}...", 15)
+        args = ("learn" if teach else "send", dev, button)
+
+        def work():
+            r = self.ir(*args)
+            def done():
+                if r.get("ok"):
+                    self.flash(f"Learned {button}" if teach else f"{button} sent", 3)
+                    if teach and self.opt_page == "irdev":
+                        self.show_opts("irdev")
+                else:
+                    self.flash(r.get("error", "IR blaster problem"), 5)
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+        return None
 
     def opts_news(self):
         items = whats_new()
@@ -1287,6 +1361,12 @@ class Hub(Gtk.ApplicationWindow):
             return
         if page == "opts" and self.opt_page in ("btscan",):
             self.show_opts("bluetooth")
+            return
+        if page == "opts" and self.opt_page == "irdev":
+            self.show_opts("ir")
+            return
+        if page == "opts" and self.opt_page in ("ir", "news"):
+            self.goto("home")
             return
         self.goto({"wifipw": "wifi", "apps": "advanced_back", "opts": "settings"}.get(page, "home")
                   .replace("advanced_back", "settings"))

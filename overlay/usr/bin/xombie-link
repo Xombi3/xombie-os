@@ -292,6 +292,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send(200, status())
             if url.path == "/api/apps":
                 return self.send(200, apps())
+            if url.path == "/api/ir":
+                try:
+                    r = json.loads(run(["/usr/bin/xombie-ir", "list"]) or "{}")
+                    st = json.loads(run(["/usr/bin/xombie-ir", "status"]) or "{}")
+                except ValueError:
+                    r, st = {}, {}
+                return self.send(200, {"present": st.get("present", False), "remotes": r.get("remotes", {}),
+                                       "order": st.get("buttons", [])})
             if url.path == "/api/files":
                 return self.send(200, listing(q.get("path", "")))
             if url.path == "/api/download":
@@ -418,6 +426,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                  start_new_session=True)
                 log("launch", app)
                 return self.send(200, {"ok": True})
+            if url.path == "/api/ir/send":
+                out = run(["/usr/bin/xombie-ir", "send", str(data.get("device", ""))[:40],
+                           str(data.get("button", ""))[:40]], timeout=20)
+                try:
+                    r = json.loads(out or "{}")
+                except ValueError:
+                    r = {"ok": False, "error": "IR blaster problem"}
+                return self.send(200 if r.get("ok") else 400, r if r.get("ok") else {"error": r.get("error")})
             if url.path == "/api/home":
                 subprocess.Popen(["/usr/bin/xombie-hub"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                  start_new_session=True)
