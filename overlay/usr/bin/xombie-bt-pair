@@ -1,0 +1,36 @@
+#!/bin/sh
+# Xombie OS: pair, trust and connect one Bluetooth device, the way bluetoothctl does it by hand.
+#   xombie-bt-pair AA:BB:CC:DD:EE:FF
+# Scans while pairing (BLE gadgets drop out of BlueZ's list a few seconds after a scan ends),
+# uses a no-PIN agent, and prints "PAIRED", "CONNECTED" or "FAILED: reason" as its last line.
+# Full conversation: ~/.cache/xombie-bt.log
+mac=$1
+log="$HOME/.cache/xombie-bt.log"
+mkdir -p "$HOME/.cache"
+case "$mac" in ??:??:??:??:??:??) ;; *) echo "FAILED: no address"; exit 2 ;; esac
+{
+    echo "power on"
+    echo "agent NoInputNoOutput"
+    echo "default-agent"
+    echo "scan on"
+    sleep 6
+    echo "pair $mac"
+    sleep 18
+    echo "trust $mac"
+    sleep 1
+    echo "connect $mac"
+    sleep 8
+    echo "scan off"
+    echo "info $mac"
+    sleep 1
+    echo "quit"
+} | bluetoothctl > "$log.tmp" 2>&1
+{ echo "== $(date '+%F %T') pair $mac"; sed 's/\x1b\[[0-9;]*[A-Za-z]//g; s/\r//g' "$log.tmp" | grep -v -E '^\[(CHG|NEW|DEL)\] Device .* (RSSI|ManufacturerData|TxPower|ServiceData|UUIDs)' | tail -60; } >> "$log"
+rm -f "$log.tmp"
+out=$(tail -40 "$log")
+if echo "$out" | grep -q "Connected: yes"; then echo CONNECTED
+elif echo "$out" | grep -q -E "Paired: yes|Pairing successful"; then echo PAIRED
+else
+    why=$(echo "$out" | grep -o -E "Failed to pair: [A-Za-z.]+|not available|AuthenticationFailed|AuthenticationCanceled|ConnectionAttemptFailed|AuthenticationRejected" | tail -1)
+    echo "FAILED: ${why:-no answer from the device}"
+fi

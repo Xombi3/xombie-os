@@ -1109,14 +1109,23 @@ class Hub(Gtk.ApplicationWindow):
 
     def bt_pair(self, mac):
         def go():
-            self.flash("Pairing... this can take 20 seconds", 20)
+            self.flash("Pairing... this takes about 30 seconds", 35)
 
             def work():
-                ok = "succeeded" in sh(["bluetoothctl", "--timeout", "20", "pair", mac], timeout=30).lower()
-                sh(["bluetoothctl", "trust", mac])
-                ok = "successful" in sh(["bluetoothctl", "--timeout", "10", "connect", mac], timeout=15).lower() or ok
-                GLib.idle_add(lambda: (self.flash("Paired" if ok else "Pairing failed. Is it in pairing mode?"),
-                                       self.show_opts("bluetooth")) and False)
+                res = sh(["/usr/bin/xombie-bt-pair", mac], timeout=60).strip().splitlines()
+                res = res[-1] if res else "FAILED: no answer"
+                log("bluetooth pair", mac, res)
+                msg = {"CONNECTED": "✓ Paired and connected", "PAIRED": "✓ Paired (connect from the device if needed)"}.get(
+                    res, "✗ " + res.replace("FAILED: ", "") + ". Is it in pairing mode?")
+
+                def done():
+                    if self.opt_page == "ble":
+                        self.ir_big(msg, "#8cff5a" if res in ("CONNECTED", "PAIRED") else "#ff5a6e")
+                    else:
+                        self.flash(msg, 8)
+                        self.show_opts("bluetooth")
+                    return False
+                GLib.idle_add(done)
             threading.Thread(target=work, daemon=True).start()
             return "navigated"
         return go
