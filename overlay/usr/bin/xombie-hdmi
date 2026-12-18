@@ -28,7 +28,8 @@ hdmi_plugged() {
 # output names as labwc knows them
 outputs() { wlr-randr 2>/dev/null | awk '/^[^ ]/{print $1}'; }
 hdmi_out() { outputs | grep -m1 '^HDMI'; }
-panel_out() { outputs | grep -v '^HDMI' | head -1; }
+# the 4" screen: DPI on the HackberryPi (never the NOOP/headless stand-in labwc makes when no screen is on)
+panel_out() { o=$(outputs); echo "$o" | grep -m1 -E '^(DPI|DSI)' || echo "$o" | grep -v -E '^(HDMI|NOOP|HEADLESS)' | head -1; }
 
 scale() {
     s=$(cat /var/lib/xombie/scale 2>/dev/null)
@@ -100,7 +101,14 @@ dock() {
 undock() {
     panel=$(panel_out); tv=$(hdmi_out)
     # the 4" screen always comes back first, so the device is never left dark
-    [ -n "$panel" ] && wlr-randr --output "$panel" --on --scale "$(scale)" >> "$LOG" 2>&1
+    if [ -n "$panel" ]; then
+        for i in 1 2 3 4 5; do
+            wlr-randr --output "$panel" --on --scale "$(scale)" >> "$LOG" 2>&1 && break
+            sleep 0.5; panel=$(panel_out)
+        done
+    else
+        log "no 4\" screen output found!"; outputs >> "$LOG"
+    fi
     [ -n "$tv" ] && wlr-randr --output "$tv" --off >> "$LOG" 2>&1
     [ "$(cat "$STATE" 2>/dev/null)" = docked ] && log "undocked: back on ${panel:-the 4\" screen}"
     echo handheld > "$STATE"

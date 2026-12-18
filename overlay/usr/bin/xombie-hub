@@ -209,7 +209,7 @@ def battery_text():
     return ""
 
 
-def terminal(command, title):
+def terminal(command, title, hold=True):
     """A full screen terminal for system jobs (updates, password). Any key closes it at the end."""
     conf = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "xombie-term-conf")
     try:
@@ -221,7 +221,7 @@ def terminal(command, title):
     env = dict(os.environ, XDG_CONFIG_HOME=conf)
     if os.path.exists(pre):
         env["LD_PRELOAD"] = (pre + " " + env.get("LD_PRELOAD", "")).strip()
-    inner = command + '; echo; read -n1 -rsp "Press any key to close"'
+    inner = command + ('; echo; read -n1 -rsp "Press any key to close"' if hold else "")
     try:
         subprocess.Popen(["lxterminal", "--no-remote", "-t", title, "-e", "env", "-u", "LD_PRELOAD",
                           "bash", "-c", inner], env=env, start_new_session=True,
@@ -378,7 +378,7 @@ class Hub(Gtk.ApplicationWindow):
             ("My Apps", "Installed", "hub", self.show_mine),
             ("Browser", "Web", "browser", lambda: self.launch_cmd(["/usr/bin/xombie-browser"], "Browser")),
             ("Files", "Documents", "files", lambda: self.launch_cmd(["pcmanfm"], "Files")),
-            ("Terminal", "Command line", "terminal", lambda: self.launch_cmd(["env", "LD_PRELOAD=/usr/lib/xombie/libxombie-fullscreen.so", "lxterminal", "--no-remote", "-e", "env", "-u", "LD_PRELOAD", "bash", "-c", "xombie-fetch; exec bash"], "Terminal")),
+            ("Terminal", "Command line", "terminal", lambda: self.flash("Opening Terminal..." if terminal("xombie-fetch; exec bash", "Terminal", hold=False) else "Could not open Terminal")),
             ("Zombie", "Graveyard pet", "zombie", lambda: self.launch_cmd(
                 ["/usr/bin/xombie-zombie"], "Zombie")),
             ("Ghost", "Analyzer", "ghost", lambda: self.launch_cmd(
