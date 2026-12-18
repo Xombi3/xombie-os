@@ -1,20 +1,20 @@
 Architectures: arm64
 Codename: graveyard
 Components: main
-Date: Fri, 18 Dec 2026 15:03:22 +0000
+Date: Fri, 18 Dec 2026 19:25:05 +0000
 Description: Xombie OS packages for the HackberryPi Zero
 Label: Xombie OS
 Origin: Xombie OS
 Suite: stable
 MD5Sum:
- 01012002f5db9cfc44ab4f0150323c7d            19033 main/binary-arm64/Packages
- 072d51c5542a8994d815c2261a36ac00             5345 main/binary-arm64/Packages.gz
+ 6aeac037392a1011ad3f5e77829d7a2b            22229 main/binary-arm64/Packages
+ ea75fbc297936e69d0bb8316f986eb21             6107 main/binary-arm64/Packages.gz
 SHA1:
- d0db8868a1362956663b045b17678b5daee281d6            19033 main/binary-arm64/Packages
- 8d49f0fd268c4bdf8b72f9a473f0c7ed2a5197fa             5345 main/binary-arm64/Packages.gz
+ 136c9abb2f12f98959c367197a7e854197d6b308            22229 main/binary-arm64/Packages
+ af67a27b7176937b8e8462ac44b63f424bb2715a             6107 main/binary-arm64/Packages.gz
 SHA256:
- b85137d56b1b5c0552e85289c6420cc29894b8858d2b2dccf9efd2f7f1cb274a            19033 main/binary-arm64/Packages
- 906e75c30b9b1adc54efadb07d2459eea01abca5126597b81f4deac35dce1251             5345 main/binary-arm64/Packages.gz
+ efc14cc61dd04452e48987641b2ec1918128ebc0d35e40e0a0c01e57d9451d39            22229 main/binary-arm64/Packages
+ b667c11c3df42f2a6c2454c5fb7d158320a0b39e00a733195e87c3926d0e072f             6107 main/binary-arm64/Packages.gz
 SHA512:
- 9906af6895bed81664e04c75b155fee42d1f6b4d145c2ea4448a906c03b0c5f9fa3befe66ca27553b8b5497d63da9a1e4b0b0c93a6b261c358240fb3cc53d7d5            19033 main/binary-arm64/Packages
- 8f46c72e0d9bfc19fb78c0ea94498c76692d4aaa41ac577baa70ee4de0c1ae8a26b976090ba85e02fd58eb22292094906522de00189dd70f0b902177e661a506             5345 main/binary-arm64/Packages.gz
+ 914f9435ef85c90b2127f63654eeda7bbdd47cda2683c06b0a8eb681de219b6f376317b8dae54ee11d19eb62354450935705e9744672ea33528f10ae799da77a            22229 main/binary-arm64/Packages
+ dbbfbd4a119e063d612ca216d7d92b668a1d6318079bf890d87b0410220f8e06aec4a718b87a665ebf8c01055af8571b41a369de54b898701324f56a807cdaf2             6107 main/binary-arm64/Packages.gz
