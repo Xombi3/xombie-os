@@ -1,15 +1,18 @@
-## Xombie OS 1.8: Rising Apps
+## Xombie OS 2.0: Xombie Link
 
 **New**
-- **Store apps rise to the Hub.** Apps you install from the M5 Store appear as their own tile on the Hub home page, with their own icon, within seconds. In My Apps, press P to pin or unpin any app.
-- **Battery percentage.** The Hub's status bar shows the charge from the HackberryPi's battery gauge, with ⚡ while charging.
-- **Hold key 1 to go home.** Hold the Call key (left of the trackpad) for a second to jump back to the Hub from any app. A tap is still OK.
-- **Ready for the trackpad keys.** If keys 2-4 are mapped to F13-F15 in VIAL, they become Hub / Power menu / screenshot, Back / close app, and screen off / TV switch.
+- **Xombie Link.** Control your HackberryPi from a phone or PC on the same Wi-Fi: open the address shown in Settings > Xombie Link and enter its PIN. Off until you turn it on, with a fresh PIN every start.
+- **Files both ways.** Drag files onto the HackberryPi from your phone or PC and download anything from its home folder. Deleting buries things in a .graveyard bin instead of erasing them.
+- **See the screen.** Take screenshots of the HackberryPi from your phone, or keep them refreshing for a live view.
+- **Type from your phone.** Send long text, Wi-Fi passwords or commands straight into whatever is open, plus arrow, Enter and Esc keys.
+- **Raise apps remotely.** Open any installed Store app, or jump back to the Hub, from your phone.
+- **Tomb Sync.** Download a backup of your settings, pinned apps, themes, Pictures, Documents and Notes (optionally Wi-Fi networks) and restore it after a reflash.
+- **What's new.** After a Rise update the Hub shows what changed, once.
 
 **Install**
-- New card: flash `Xombie-OS-1.8-HackberryPi-Zero.img.xz` with Raspberry Pi Imager ("Use custom") or balenaEtcher. Login `xombie` / `xombie`.
+- New card: flash `Xombie-OS-2.0-HackberryPi-Zero.img.xz` with Raspberry Pi Imager ("Use custom") or balenaEtcher. Login `xombie` / `xombie`.
 - On 1.5 or newer: Hub > Settings > Rise.
 - On 1.3 or 1.4: Hub > Settings > Rise, twice.
 - On 1.2 or older: put `xombie-update-1.5.tar.gz` on the boot drive as `xombie-update.tar.gz`, boot, then use Rise.
 
-Always shut down from Hub > Power before switching off.
+Xombie Link uses plain HTTP on your own network: use it at home, not on public Wi-Fi. Always shut down from Hub > Power before switching off.

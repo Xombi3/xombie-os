@@ -8,7 +8,9 @@ Sized for the HackberryPi panel at its default 1.5x scale (480x480 logical pixel
 every page scrolls to keep the selected item on screen at any text size.
 """
 import glob
+import json
 import os, re
+import signal
 import shutil
 import subprocess
 import sys
@@ -274,6 +276,52 @@ def cardputer_apps():
     return sorted(apps, key=lambda a: a[0].lower())
 
 
+LINK_FLAG = os.path.expanduser("~/.config/xombie/link-on")
+LINK_INFO = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "xombie-link.json")
+SEEN_FILE = os.path.expanduser("~/.config/xombie/seen-version")
+NEWS_FILE = "/usr/share/xombie/whats-new.md"
+
+
+def link_info():
+    """Xombie Link's address and PIN while it runs, else None."""
+    try:
+        info = json.loads(read(LINK_INFO, "") or "null")
+        if info:
+            os.kill(int(info["pid"]), 0)
+        return info
+    except (ValueError, KeyError, TypeError, OSError):
+        return None
+
+
+def link_start():
+    if link_info():
+        return
+    subprocess.Popen(["/usr/bin/xombie-link"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True)
+
+
+def link_stop():
+    info = link_info()
+    if info:
+        try:
+            os.kill(int(info["pid"]), signal.SIGTERM)
+        except OSError:
+            pass
+
+
+def whats_new():
+    """[(title, sentence)] from the 'New' list of the release notes shipped with this version."""
+    items, on = [], False
+    for line in read(NEWS_FILE, "").splitlines():
+        if line.startswith("**"):
+            on = line.strip("* ").lower().startswith("new")
+            continue
+        if on and line.startswith("- **"):
+            title, _, rest = line[4:].partition("**")
+            items.append((title.rstrip(".").strip(), rest.strip()))
+    return items
+
+
 PINS_FILE = os.path.expanduser("~/.config/xombie/pinned")
 KNOWN_FILE = os.path.expanduser("~/.config/xombie/known-apps")
 
@@ -445,6 +493,7 @@ class Hub(Gtk.ApplicationWindow):
             ("Bluetooth", "Devices", "bluetooth", lambda: self.show_opts("bluetooth")),
             ("Sound", "Volume", "sound", lambda: self.show_opts("sound")),
             ("Display", "Screen", "display", lambda: self.show_opts("display")),
+            ("Xombie Link", "Phone & PC", "link", lambda: self.show_opts("link")),
             ("Date & time", "Time zone", "clock", lambda: self.show_opts("time")),
             ("Storage", "Space", "storage", lambda: self.show_opts("storage")),
             ("About", "This device", "about", lambda: self.show_opts("about")),
@@ -707,7 +756,8 @@ class Hub(Gtk.ApplicationWindow):
     # Enter on a row runs its action, then the page refreshes.
     OPT_TITLES = {"setup": "Welcome to Xombie OS", "bluetooth": "Bluetooth", "btscan": "Bluetooth: nearby devices", "sound": "Sound",
                   "display": "Display", "time": "Date & time", "zones": "Time zone",
-                  "storage": "Storage", "about": "About Xombie", "advanced": "Advanced"}
+                  "storage": "Storage", "about": "About Xombie", "advanced": "Advanced",
+                  "link": "Xombie Link", "news": "What's new"}
 
     def show_opts(self, page):
         self.opt_page = page
@@ -761,6 +811,56 @@ class Hub(Gtk.ApplicationWindow):
                 self.focus_list("opts", keep)
 
     # sound
+    def news_needed(self):
+        """True once after Rise brought a new version (not on a fresh install)."""
+        ver = read("/etc/xombie-release", "")
+        seen = read(SEEN_FILE, "")
+        if seen != ver:
+            os.makedirs(os.path.dirname(SEEN_FILE), exist_ok=True)
+            with open(SEEN_FILE, "w") as f:
+                f.write(ver + "\n")
+        # a fresh card runs the setup checklist instead; a card that was set up before gets the news
+        return seen != ver and not self.setup_needed() and bool(whats_new())
+
+    def opts_link(self):
+        info = link_info()
+        on = info is not None
+
+        def toggle():
+            if on:
+                link_stop()
+                try:
+                    os.remove(LINK_FLAG)
+                except OSError:
+                    pass
+                return "Xombie Link is off"
+            os.makedirs(os.path.dirname(LINK_FLAG), exist_ok=True)
+            open(LINK_FLAG, "w").close()
+            link_start()
+            GLib.timeout_add(1500, lambda: (self.opt_page == "link" and self.show_opts("link")) and False)
+            return "Xombie Link is rising..."
+        rows = [("Xombie Link", "on" if on else "off", toggle)]
+        if on:
+            ips = [ip for ip in info.get("ips", []) if not ip.startswith("127.")]
+            for ip in ips[:2]:
+                rows.append(("Open on your phone", f"http://{ip}:{info['port']}", None))
+            rows.append(("or", f"http://{info.get('host', 'xombie')}.local:{info['port']}", None))
+            rows.append(("PIN", " ".join(info["pin"][i:i + 3] for i in (0, 3)), None))
+            note = ("On a phone or PC on the same Wi-Fi, open the address and enter the PIN. "
+                    "Files, screenshots, typing, apps and backups. A new PIN every time Link starts.")
+            if not ips:
+                note = "Connect to Wi-Fi first: Link works over your own network. " + note
+        else:
+            note = ("Control this HackberryPi from your phone or PC on the same Wi-Fi: move files, see the screen, "
+                    "type with your phone, open apps, back up your setup. Stays off until you turn it on.")
+        return rows, note
+
+    def opts_news(self):
+        items = whats_new()
+        rows = [(t, "", (lambda d=d: d or None)) for t, d in items]
+        return rows, (f"Xombie OS {read('/etc/xombie-release', '')} has risen. Enter on a line for more."
+                      if items else "Nothing to show.")
+
     def opts_sound(self):
         out = sh(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
         m = re.search(r"([\d.]+)", out or "")
@@ -1313,8 +1413,13 @@ class HubApp(Gtk.Application):
             self.win = Hub(self)
             self.win.show_all()
             self.win.goto("home")
+            news = self.win.news_needed()
             if self.win.setup_needed():
                 GLib.timeout_add(600, lambda: self.win.show_opts("setup") and False)
+            elif news:
+                GLib.timeout_add(900, lambda: self.win.show_opts("news") and False)
+            if os.path.exists(LINK_FLAG):
+                link_start()
             GLib.idle_add(self.mark_ready)
             return
         subprocess.call(["pkill", "-TERM", "-f", "/usr/bin/xombie-run"])   # home closes Cardputer app windows
