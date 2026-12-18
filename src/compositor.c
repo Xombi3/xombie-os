@@ -332,6 +332,20 @@ static double now(void)
     return t.tv_sec + t.tv_nsec / 1e9;
 }
 
+static int hdmi_connected(void)
+{
+    char path[96], st[16];
+    for (int c = 0; c < 4; c++) {
+        snprintf(path, sizeof path, "/sys/class/drm/card%d-HDMI-A-1/status", c);
+        FILE *f = fopen(path, "r");
+        if (!f) continue;
+        int ok = fgets(st, sizeof st, f) && strncmp(st, "connected", 9) == 0;
+        fclose(f);
+        if (ok) return 1;
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     const char *fbdev = argc > 1 ? argv[1] : "/dev/fb0";
@@ -360,6 +374,15 @@ int main(int argc, char **argv)
     ioctl(ffd, FBIOBLANK, FB_BLANK_UNBLANK);
 
     struct fbout o = { .w = v.xres, .h = v.yres, .bpp = v.bits_per_pixel, .stride = fx.line_length };
+    /* A TV on HDMI: the kernel makes one picture wide enough for both screens (e.g. 1280x720)
+       and the 720x720 panel shows only its left part. Center on the TV's full width instead;
+       the panel is switched off once the desktop docks to the TV anyway. */
+    if (hdmi_connected() && v.xres_virtual > v.xres &&
+        fx.line_length >= v.xres_virtual * (v.bits_per_pixel / 8)) {
+        o.w = v.xres_virtual;
+        if (v.yres_virtual > v.yres && (size_t)fx.line_length * v.yres_virtual <= fx.smem_len) o.h = v.yres_virtual;
+        printf("xombie: HDMI connected, using the %dx%d picture\n", o.w, o.h);
+    }
     if (o.bpp != 16 && o.bpp != 32) { fprintf(stderr, "xombie: unsupported %d bpp\n", o.bpp); return 1; }
     o.mem = mmap(NULL, fx.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, ffd, 0);
     if (o.mem == MAP_FAILED) { perror("mmap fb"); return 1; }
