@@ -206,7 +206,14 @@ function toast(msg) {
 }
 
 async function api(path, opts = {}) {
-  const r = await fetch(path, { credentials: "same-origin", ...opts });
+  let r;
+  try {
+    r = await fetch(path, { credentials: "same-origin", ...opts });
+  } catch (e) {
+    // the request never reached the HackberryPi: Wi-Fi blip, or it is restarting
+    try { r = await new Promise((ok, no) => setTimeout(() => fetch(path, { credentials: "same-origin", ...opts }).then(ok, no), 1500)); }
+    catch (e2) { throw new Error("Can't reach the HackberryPi right now. Check its Wi-Fi and try again."); }
+  }
   if (r.status === 401) { showLogin(); throw new Error("login"); }
   const ct = r.headers.get("Content-Type") || "";
   if (!r.ok) {
