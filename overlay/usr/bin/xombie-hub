@@ -970,11 +970,26 @@ class Hub(Gtk.ApplicationWindow):
             detail = ", ".join(x for x in (d["kind"], d["maker"], "paired" if d["paired"] else "",
                                            "connected" if d["connected"] else "",
                                            "private address" if d["random"] else d["address"]) if x)
-            rows.append((label, value, lambda t=f"{label}: {detail}": (self.ir_big(t, "#e9e4f5"), None)[1]))
+            rows.append((label, value, lambda d=d, t=f"{label}: {detail}": self.ble_pick(d, t)))
         n = len(r["devices"])
         note = (f"{n} gadget{'s' if n != 1 else ''} heard in {r['seconds']:g} s, closest first. Distances are rough. "
                 "Enter on one for details." if n else "Nothing heard. Bluetooth gadgets nearby may be asleep.")
         return rows, note
+
+    def ble_pick(self, dev, text):
+        """First Enter: details. Enter again on the same gadget within 6 s: pair with it."""
+        now = time.time()
+        last = getattr(self, "ble_last", (None, 0))
+        if dev["paired"]:
+            self.ir_big(text + ". Already paired.", "#e9e4f5")
+            return None
+        if last[0] == dev["address"] and now - last[1] < 6:
+            self.ble_last = (None, 0)
+            self.ir_big(f"Pairing with {dev['name'] or 'it'}... put it in pairing mode", "#c79bff")
+            return self.bt_pair(dev["address"])()
+        self.ble_last = (dev["address"], now)
+        self.ir_big(text + ".  Enter again to pair.", "#e9e4f5")
+        return None
 
     def opts_news(self):
         items = whats_new()
