@@ -494,6 +494,7 @@ class Hub(Gtk.ApplicationWindow):
             ("Sound", "Volume", "sound", lambda: self.show_opts("sound")),
             ("Display", "Screen", "display", lambda: self.show_opts("display")),
             ("Xombie Link", "Phone & PC", "link", lambda: self.show_opts("link")),
+            ("IR Remote", "USB blaster", "remote", lambda: self.show_opts("ir")),
             ("Date & time", "Time zone", "clock", lambda: self.show_opts("time")),
             ("Storage", "Space", "storage", lambda: self.show_opts("storage")),
             ("About", "This device", "about", lambda: self.show_opts("about")),
@@ -540,7 +541,6 @@ class Hub(Gtk.ApplicationWindow):
                 ["/usr/bin/xombie-zombie"], "Zombie")),
             ("Ghost", "Analyzer", "ghost", lambda: self.launch_cmd(
                 ["/usr/bin/xombie-ghost"], "Ghost")),
-            ("IR Remote", "TV & more", "remote", lambda: self.show_opts("ir")),
         ]
         pinned = [(name, "Store app", app_icon(b) or "graveyard", lambda e=(name, b): self.run_app(e))
                   for name, b in self.pins]
@@ -1388,7 +1388,7 @@ class Hub(Gtk.ApplicationWindow):
         if page == "opts" and self.opt_page == "irdev":
             self.show_opts("ir")
             return
-        if page == "opts" and self.opt_page in ("ir", "news"):
+        if page == "opts" and self.opt_page == "news":
             self.goto("home")
             return
         self.goto({"wifipw": "wifi", "apps": "advanced_back", "opts": "settings"}.get(page, "home")
