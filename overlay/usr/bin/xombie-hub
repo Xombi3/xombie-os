@@ -378,7 +378,7 @@ class Hub(Gtk.ApplicationWindow):
             ("My Apps", "Installed", "hub", self.show_mine),
             ("Browser", "Web", "browser", lambda: self.launch_cmd(["/usr/bin/xombie-browser"], "Browser")),
             ("Files", "Documents", "files", lambda: self.launch_cmd(["pcmanfm"], "Files")),
-            ("Terminal", "Command line", "terminal", lambda: self.launch_cmd(["lxterminal", "-e", "bash", "-c", "xombie-fetch; exec bash"], "Terminal")),
+            ("Terminal", "Command line", "terminal", lambda: self.launch_cmd(["env", "LD_PRELOAD=/usr/lib/xombie/libxombie-fullscreen.so", "lxterminal", "--no-remote", "-e", "env", "-u", "LD_PRELOAD", "bash", "-c", "xombie-fetch; exec bash"], "Terminal")),
             ("Zombie", "Graveyard pet", "zombie", lambda: self.launch_cmd(
                 ["/usr/bin/xombie-zombie"], "Zombie")),
             ("Ghost", "Analyzer", "ghost", lambda: self.launch_cmd(

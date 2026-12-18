@@ -211,6 +211,7 @@ case "${1:-}" in
     {
         echo "== collected at $tag: $(date)"
         echo "-- autostart breadcrumb"; cat /run/user/1000/xombie-autostart.log "$h/.cache/xombie-autostart.log" 2>/dev/null
+        echo "-- hdmi"; cat /run/user/1000/xombie-hdmi.log 2>/dev/null; for st in /sys/class/drm/card*-*/status; do echo "  $st: $(cat "$st")"; done
         echo "-- home owner: $(stat -c '%U:%G %a' "$h" 2>/dev/null)   /run/xombie/fb size: $(stat -c %s /run/xombie/fb 2>/dev/null)"
         echo "-- xombie-shell log (last 60)"; tail -n 60 "$h/.cache/xombie-shell.log" 2>/dev/null
         echo "-- hub log (last 150 lines)"; tail -n 150 "$h/.cache/xombie-hub.log" 2>/dev/null
