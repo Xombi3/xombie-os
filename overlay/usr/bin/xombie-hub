@@ -495,6 +495,7 @@ class Hub(Gtk.ApplicationWindow):
             ("Display", "Screen", "display", lambda: self.show_opts("display")),
             ("Xombie Link", "Phone & PC", "link", lambda: self.show_opts("link")),
             ("IR Remote", "USB blaster", "remote", lambda: self.show_opts("ir")),
+            ("BLE Scanner", "Nearby gadgets", "radar", lambda: self.show_opts("ble")),
             ("Date & time", "Time zone", "clock", lambda: self.show_opts("time")),
             ("Storage", "Space", "storage", lambda: self.show_opts("storage")),
             ("About", "This device", "about", lambda: self.show_opts("about")),
@@ -758,12 +759,12 @@ class Hub(Gtk.ApplicationWindow):
     OPT_TITLES = {"setup": "Welcome to Xombie OS", "bluetooth": "Bluetooth", "btscan": "Bluetooth: nearby devices", "sound": "Sound",
                   "display": "Display", "time": "Date & time", "zones": "Time zone",
                   "storage": "Storage", "about": "About Xombie", "advanced": "Advanced",
-                  "link": "Xombie Link", "news": "What's new", "ir": "IR Remote", "irdev": "IR Remote"}
+                  "link": "Xombie Link", "news": "What's new", "ir": "IR Remote", "irdev": "IR Remote", "ble": "BLE Scanner"}
 
     def show_opts(self, page):
         self.opt_page = page
         title = self.OPT_TITLES.get(page, "Settings")
-        if page in ("bluetooth", "btscan", "storage", "about", "ir", "irdev"):
+        if page in ("bluetooth", "btscan", "storage", "about", "ir", "irdev", "ble"):
             # these read the system (slow commands): fill them in off the UI thread
             self.set_rows("opts", [])
             self.lists["opts"][1].set_text("Reading...")
@@ -951,6 +952,29 @@ class Hub(Gtk.ApplicationWindow):
             GLib.idle_add(done)
         threading.Thread(target=work, daemon=True).start()
         return None
+
+    # ------------------------------------------------------------------ BLE Scanner
+    def opts_ble(self):
+        try:
+            r = json.loads(subprocess.run(["/usr/bin/xombie-ble", "scan", "6"], capture_output=True, text=True,
+                                          timeout=30).stdout or "{}")
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            r = {"ok": False, "error": str(e)}
+        rows = [("Scan again", "6 s", lambda: (self.show_opts("ble"), None)[1])]
+        if not r.get("ok"):
+            return rows, r.get("error", "Bluetooth problem")
+        for d in r["devices"]:
+            label = d["name"] or d["kind"] or (f"{d['maker']} device" if d["maker"] else "Unnamed gadget")
+            near = "" if d["metres"] is None else (f"~{d['metres']:g} m" if d["metres"] < 30 else "far")
+            value = f"{near}  {d['rssi']} dBm" if d["rssi"] is not None else "heard"
+            detail = ", ".join(x for x in (d["kind"], d["maker"], "paired" if d["paired"] else "",
+                                           "connected" if d["connected"] else "",
+                                           "private address" if d["random"] else d["address"]) if x)
+            rows.append((label, value, lambda t=f"{label}: {detail}": (self.ir_big(t, "#e9e4f5"), None)[1]))
+        n = len(r["devices"])
+        note = (f"{n} gadget{'s' if n != 1 else ''} heard in {r['seconds']:g} s, closest first. Distances are rough. "
+                "Enter on one for details." if n else "Nothing heard. Bluetooth gadgets nearby may be asleep.")
+        return rows, note
 
     def opts_news(self):
         items = whats_new()

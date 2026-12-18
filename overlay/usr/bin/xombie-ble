@@ -1,0 +1,166 @@
+#!/usr/bin/python3
+"""Xombie OS BLE Scanner: what Bluetooth Low Energy gadgets are around, and how close.
+
+    xombie-ble scan [SECONDS]     listen for advertisements (default 6 s), print JSON, closest first
+
+Listens only (a passive look at what devices announce to everyone, like a phone's Bluetooth list);
+it never connects to or changes anything. Uses whichever Bluetooth adapter BlueZ has (built-in,
+or a USB one). Nothing is kept after the scan.
+"""
+import json
+import sys
+import time
+
+import gi
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib  # noqa: E402
+
+MAKERS = {
+    0x004C: "Apple", 0x0006: "Microsoft", 0x0075: "Samsung", 0x00E0: "Google", 0x0059: "Nordic",
+    0x0157: "Huami / Amazfit", 0x038F: "Xiaomi", 0x0087: "Garmin", 0x009E: "Bose", 0x012D: "Sony",
+    0x02E5: "Espressif", 0x0499: "Ruuvi", 0x0171: "Amazon", 0x000F: "Broadcom", 0x0131: "Cypress",
+    0x0002: "Intel", 0x001D: "Qualcomm", 0x00D7: "Qualcomm", 0x0310: "SGL Italia", 0x067C: "Tile",
+    0x0822: "Adafruit", 0x0BDA: "Realtek", 0x0A12: "Cambridge Silicon Radio", 0x0001: "Nokia",
+    0x0110: "Nippon Seiki", 0x01DA: "Logitech", 0x0046: "MediaTek", 0x0030: "ST Micro",
+    0x027D: "Huawei", 0x0397: "LEGO", 0x0590: "Govee", 0x08A2: "Tuya",
+}
+SERVICES = {
+    "0000fd6f": "exposure notification", "0000fe2c": "Google Fast Pair", "0000feed": "Tile tracker",
+    "0000fd5a": "Samsung SmartTag", "0000feaa": "Eddystone beacon", "0000180d": "heart rate",
+    "0000180f": "battery", "00001812": "keyboard / mouse", "0000fe9f": "Google", "0000fe07": "Sonos",
+    "0000fef3": "Google", "0000fcb2": "Apple", "0000febe": "Bose", "0000fe03": "Amazon",
+    "00001826": "fitness machine", "00001809": "thermometer", "0000181a": "environment sensor",
+}
+APPEARANCE = {
+    1: "phone", 2: "computer", 3: "watch", 4: "clock", 5: "display", 6: "remote", 7: "glasses",
+    8: "tag", 9: "keyring", 10: "media player", 12: "thermometer", 13: "heart rate sensor",
+    14: "blood pressure", 15: "keyboard / mouse", 16: "glucose meter", 17: "running sensor",
+    18: "cycling sensor", 21: "light", 33: "speaker / headphones", 37: "earbuds", 49: "pulse oximeter",
+    81: "outdoor sports",
+}
+
+
+def guess(props):
+    """A short plain-English hint at what the gadget is."""
+    app = props.get("Appearance")
+    if app:
+        kind = APPEARANCE.get(int(app) >> 6)
+        if kind:
+            return kind
+    md = props.get("ManufacturerData") or {}
+    if 0x004C in md:
+        data = bytes(md[0x004C])
+        if data[:1] == b"\x12":
+            return "Apple Find My accessory"
+        if data[:1] == b"\x07":
+            return "AirPods / Beats"
+        if data[:1] in (b"\x10", b"\x0c"):
+            return "iPhone / iPad / Mac nearby"
+        return "Apple device"
+    for u in props.get("UUIDs") or []:
+        hint = SERVICES.get(str(u)[:8].lower())
+        if hint:
+            return hint
+    return ""
+
+
+def maker(props):
+    for cid in (props.get("ManufacturerData") or {}):
+        if int(cid) in MAKERS:
+            return MAKERS[int(cid)]
+    return ""
+
+
+def distance(rssi, tx=None):
+    """Rough distance from signal strength (very rough indoors)."""
+    if rssi is None:
+        return None
+    ref = tx if isinstance(tx, int) and -100 < tx < 20 else -59
+    return round(10 ** ((ref - rssi) / (10 * 2.2)), 1)
+
+
+def scan(seconds):
+    bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+    om = Gio.DBusProxy.new_sync(bus, 0, None, "org.bluez", "/", "org.freedesktop.DBus.ObjectManager", None)
+    objs = om.call_sync("GetManagedObjects", None, 0, 10000, None).unpack()[0]
+    adapters = [p for p, ifs in objs.items() if "org.bluez.Adapter1" in ifs]
+    if not adapters:
+        return {"ok": False, "error": "no Bluetooth adapter. Turn Bluetooth on in Settings > Bluetooth."}
+    path = adapters[0]
+    if not objs[path]["org.bluez.Adapter1"].get("Powered"):
+        return {"ok": False, "error": "Bluetooth is off. Turn it on in Settings > Bluetooth."}
+    ad = Gio.DBusProxy.new_sync(bus, 0, None, "org.bluez", path, "org.bluez.Adapter1", None)
+    seen = {}
+
+    def on_props(conn, sender, obj, iface, signal, params):
+        if not obj.startswith(path + "/dev_"):
+            return
+        changed = params.unpack()[1] if signal == "PropertiesChanged" else {}
+        if "RSSI" in changed:
+            seen[obj] = time.time()
+
+    def on_added(conn, sender, obj, iface, signal, params):
+        o, ifs = params.unpack()
+        if "org.bluez.Device1" in ifs and ifs["org.bluez.Device1"].get("RSSI") is not None:
+            seen[o] = time.time()
+
+    s1 = bus.signal_subscribe("org.bluez", "org.freedesktop.DBus.Properties", "PropertiesChanged", None,
+                              "org.bluez.Device1", 0, on_props)
+    s2 = bus.signal_subscribe("org.bluez", "org.freedesktop.DBus.ObjectManager", "InterfacesAdded", None,
+                              None, 0, on_added)
+    started = time.time()
+    try:
+        ad.call_sync("SetDiscoveryFilter", GLib.Variant("(a{sv})", ({
+            "Transport": GLib.Variant("s", "le"), "DuplicateData": GLib.Variant("b", True)},)), 0, 5000, None)
+    except GLib.Error:
+        pass
+    try:
+        ad.call_sync("StartDiscovery", None, 0, 5000, None)
+    except GLib.Error as e:
+        if "InProgress" not in str(e):
+            return {"ok": False, "error": f"couldn't start scanning: {e.message}"}
+    loop = GLib.MainLoop()
+    GLib.timeout_add(int(seconds * 1000), loop.quit)
+    loop.run()
+    try:
+        ad.call_sync("StopDiscovery", None, 0, 5000, None)
+    except GLib.Error:
+        pass
+    bus.signal_unsubscribe(s1)
+    bus.signal_unsubscribe(s2)
+
+    objs = om.call_sync("GetManagedObjects", None, 0, 10000, None).unpack()[0]
+    found = []
+    for p, ifs in objs.items():
+        d = ifs.get("org.bluez.Device1")
+        if not d or not p.startswith(path + "/"):
+            continue
+        rssi = d.get("RSSI")
+        if rssi is None and p not in seen:
+            continue                      # remembered from before, not heard in this scan
+        name = d.get("Name") or ""
+        found.append({
+            "name": name, "address": d.get("Address", ""), "random": d.get("AddressType") == "random",
+            "rssi": rssi, "metres": distance(rssi, d.get("TxPower")), "maker": maker(d), "kind": guess(d),
+            "paired": bool(d.get("Paired")), "connected": bool(d.get("Connected")),
+        })
+    found.sort(key=lambda x: -(x["rssi"] if x["rssi"] is not None else -200))
+    return {"ok": True, "adapter": path.rsplit("/", 1)[-1], "seconds": seconds,
+            "took": round(time.time() - started, 1), "devices": found}
+
+
+def main(argv):
+    if len(argv) < 2 or argv[1] != "scan":
+        print(__doc__.strip())
+        return 64
+    secs = float(argv[2]) if len(argv) > 2 else 6.0
+    try:
+        r = scan(max(2.0, min(secs, 30.0)))
+    except GLib.Error as e:
+        r = {"ok": False, "error": f"Bluetooth isn't answering: {e.message}"}
+    print(json.dumps(r))
+    return 0 if r.get("ok") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
