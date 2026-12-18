@@ -80,6 +80,40 @@ for p in ("/proc/device-tree/aliases",):
 say("  config: " + " | ".join(l for l in read("/boot/firmware/config.txt").splitlines()
                               if l.startswith(("dtoverlay", "dtparam"))))
 
+# ---------------------------------------------------------------- USB gadgets
+say("\n== USB devices")
+for d in sorted(glob.glob("/sys/bus/usb/devices/*")):
+    vid, pid = read(f"{d}/idVendor"), read(f"{d}/idProduct")
+    if not vid:
+        continue
+    drivers = sorted({os.path.basename(os.path.realpath(i + "/driver")) for i in glob.glob(f"{d}/*:*")
+                      if os.path.exists(i + "/driver")})
+    say(f"  {vid}:{pid}  {read(f'{d}/manufacturer')} {read(f'{d}/product')}  "
+        f"speed {read(f'{d}/speed')}  power {read(f'{d}/bMaxPower')}  drivers: {', '.join(drivers) or 'none'}")
+say("\n== serial ports, IR, sound, HID")
+for pat in ("/dev/ttyUSB*", "/dev/ttyACM*", "/dev/serial/by-id/*", "/dev/lirc*", "/dev/hidraw*"):
+    for path in sorted(glob.glob(pat)):
+        say(f"  {path}" + (f" -> {os.path.realpath(path)}" if os.path.islink(path) else ""))
+say("  sound cards: " + " | ".join(read("/proc/asound/cards").splitlines()[::2]))
+say("\n== kernel messages about USB (last 40)")
+for line in subprocess.run(["dmesg"], capture_output=True, text=True).stdout.splitlines():
+    if "usb" in line.lower() or "tty" in line.lower() or "hid" in line.lower():
+        lines.append("  " + line)
+
+dm = [l for l in lines if l.startswith("  [")]
+if len(dm) > 40:
+    for l in dm[:-40]:
+        lines.remove(l)
+print("  (saved to the file)")
+
+if os.environ.get("XOMBIE_PROBE_KEYS", "1") == "0":
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    with open(OUT, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    os.sync()
+    print("\nSaved to the boot drive: xombie-logs/probe.txt")
+    raise SystemExit
+
 # ---------------------------------------------------------------- keys
 say("\n== keys")
 devs = {}
