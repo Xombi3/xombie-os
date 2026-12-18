@@ -5,6 +5,7 @@
 #   xombie-hdmi            watch for the cable (started by the labwc autostart)
 #   xombie-hdmi apply      put the screens right for the cable as it is now
 #   xombie-hdmi status     print "connected 1280x720" or "not connected"
+#   xombie-hdmi toggle     swap between the TV and the 4" screen (cable stays in)
 #
 # Settings (written by Hub > Settings > Display) in ~/.config/xombie/hdmi:
 #   mode=720p|1080p|auto      sound=tv|keep      enabled=yes|no
@@ -121,6 +122,10 @@ apply() {
 
 case "${1:-watch}" in
     apply) apply ;;
+    toggle)
+        # End key held: swap between the TV and the 4" screen while the cable is in
+        hdmi_plugged || exit 0
+        if [ "$(cat "$STATE" 2>/dev/null)" = docked ]; then undock; else dock; fi ;;
     status)
         if hdmi_plugged; then
             tv=$(hdmi_out)

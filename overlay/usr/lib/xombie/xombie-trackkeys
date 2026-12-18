@@ -1,0 +1,281 @@
+#!/usr/bin/python3
+"""Xombie OS: the keys around the HackberryPi trackpad.
+
+The keyboard (remapped once in VIAL) sends F13 for Menu, F14 for Back and F15 for End.
+This service turns them into OS actions, with a tap, a hold (0.6 s) and a double tap each:
+
+    Menu  tap: Hub (home)          hold: Power menu        double: screenshot
+    Back  tap: back (Esc)          hold: close the app
+    End   tap: screen off / on     hold: switch TV <-> 4" screen (HDMI plugged in)
+
+While the screen is off, any key turns it back on (and does nothing else).
+Runs as root (it reads the keyboard and types Esc / Alt+Q through its own virtual keyboard);
+desktop actions run in the user's session. Log: /run/xombie/trackkeys.log
+"""
+import fcntl
+import glob
+import os
+import pwd
+import select
+import struct
+import subprocess
+import threading
+import time
+
+F13, F14, F15 = 183, 184, 185
+KEY_ESC, KEY_LEFTALT, KEY_Q = 1, 56, 16
+HOLD, DOUBLE = 0.6, 0.35
+EV_KEY, EV_SYN = 1, 0
+FMT = "llHHi"
+SIZE = struct.calcsize(FMT)
+MY_NAME = "xombie-trackkeys"
+LOG = "/run/xombie/trackkeys.log"
+RUNTIME = "/run/user/1000"
+
+
+def log(msg):
+    try:
+        os.makedirs("/run/xombie", exist_ok=True)
+        with open(LOG, "a") as f:
+            f.write(time.strftime("%H:%M:%S ") + msg + "\n")
+    except OSError:
+        pass
+
+
+# ------------------------------------------------------------- virtual keyboard (uinput)
+UI_SET_EVBIT, UI_SET_KEYBIT, UI_DEV_CREATE = 0x40045564, 0x40045565, 0x5501
+ui = None
+
+
+def make_uinput():
+    global ui
+    try:
+        fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
+        fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
+        for k in (KEY_ESC, KEY_LEFTALT, KEY_Q):
+            fcntl.ioctl(fd, UI_SET_KEYBIT, k)
+        # struct uinput_user_dev: name[80], id(4 x u16), ff_effects_max, absmax/min/fuzz/flat[64] each
+        dev = MY_NAME.encode().ljust(80, b"\0") + struct.pack("HHHHi", 3, 0x1, 0x1, 1, 0) + b"\0" * (4 * 64 * 4)
+        os.write(fd, dev)
+        fcntl.ioctl(fd, UI_DEV_CREATE)
+        ui = fd
+    except OSError as e:
+        log(f"no virtual keyboard: {e}")
+
+
+def emit(code, value):
+    if ui is None:
+        return
+    os.write(ui, struct.pack(FMT, 0, 0, EV_KEY, code, value))
+    os.write(ui, struct.pack(FMT, 0, 0, EV_SYN, 0, 0))
+
+
+def press(*codes):
+    for c in codes:
+        emit(c, 1)
+    for c in reversed(codes):
+        emit(c, 0)
+
+
+# ------------------------------------------------------------- user session helpers
+def user():
+    try:
+        return pwd.getpwuid(1000).pw_name
+    except KeyError:
+        return "xombie"
+
+
+def session(cmd, wait=False):
+    """Run a command in the desktop session of the logged-in user."""
+    env = ["env", f"XDG_RUNTIME_DIR={RUNTIME}", "WAYLAND_DISPLAY=wayland-0",
+           f"HOME={pwd.getpwuid(1000).pw_dir if user() else '/home/xombie'}"]
+    full = ["runuser", "-u", user(), "--"] + env + cmd
+    try:
+        if wait:
+            return subprocess.run(full, capture_output=True, text=True, timeout=15).stdout
+        subprocess.Popen(full, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception as e:  # noqa: BLE001
+        log(f"{cmd[0]} failed: {e}")
+    return ""
+
+
+def app_window_pids():
+    """The Cardputer app windows (xombie-run) that are open."""
+    out = subprocess.run(["pgrep", "-u", "1000", "-f", "/usr/bin/xombie-run"], capture_output=True, text=True).stdout
+    return [int(p) for p in out.split() if int(p) != os.getpid()]
+
+
+def hub(page=None):
+    if page:
+        with open(f"{RUNTIME}/xombie-hub.cmd", "w") as f:
+            f.write(page)
+        os.chown(f"{RUNTIME}/xombie-hub.cmd", 1000, 1000)
+    session(["/usr/bin/xombie-hub"])
+
+
+# ------------------------------------------------------------- actions
+screen_off = False
+
+
+def panel_output():
+    out = session(["wlr-randr"], wait=True)
+    names = [l.split()[0] for l in out.splitlines() if l and not l.startswith(" ")]
+    for n in names:
+        if n.startswith(("DPI", "DSI")):
+            return n
+    return None
+
+
+def set_screen(on):
+    global screen_off
+    docked = open(f"{RUNTIME}/xombie-hdmi.state").read().strip() == "docked" if os.path.exists(f"{RUNTIME}/xombie-hdmi.state") else False
+    if docked:
+        out = session(["wlr-randr"], wait=True)
+        target = next((l.split()[0] for l in out.splitlines() if l.startswith("HDMI")), None)
+    else:
+        target = panel_output()
+    if not target:
+        return
+    session(["wlr-randr", "--output", target, "--on" if on else "--off"], wait=True)
+    if on:
+        session(["/usr/bin/xombie-hdmi", "apply"])        # restores the scale and the right screen
+    screen_off = not on
+    log(f"screen {'on' if on else 'off'} ({target})")
+
+
+def screenshot():
+    home = pwd.getpwuid(1000).pw_dir
+    os.makedirs(f"{home}/Pictures", exist_ok=True)
+    os.chown(f"{home}/Pictures", 1000, 1000)
+    path = f"{home}/Pictures/xombie-{time.strftime('%Y%m%d-%H%M%S')}.png"
+    session(["grim", path], wait=True)
+    log(f"screenshot {path if os.path.exists(path) else 'FAILED'}")
+
+
+def close_app():
+    pids = app_window_pids()
+    if pids:
+        for p in pids:
+            try:
+                os.kill(p, 15)
+            except OSError:
+                pass
+        log(f"closed app window {pids}")
+    else:
+        press(KEY_LEFTALT, KEY_Q)                     # labwc: Alt+Q closes the focused window
+        log("close window (Alt+Q)")
+
+
+def home():
+    for p in app_window_pids():
+        try:
+            os.kill(p, 15)
+        except OSError:
+            pass
+    hub()
+
+
+def toggle_tv():
+    session(["/usr/bin/xombie-hdmi", "toggle"])
+
+
+ACTIONS = {
+    F13: {"tap": home, "hold": lambda: hub("power"), "double": screenshot},
+    F14: {"tap": lambda: press(KEY_ESC), "hold": close_app},
+    F15: {"tap": lambda: set_screen(screen_off), "hold": toggle_tv},
+}
+NAMES = {F13: "Menu", F14: "Back", F15: "End"}
+
+
+def run(code, kind):
+    act = ACTIONS[code].get(kind) or (ACTIONS[code]["tap"] if kind == "double" else None)
+    if act:
+        log(f"{NAMES[code]} {kind}")
+        threading.Thread(target=act, daemon=True).start()
+
+
+# ------------------------------------------------------------- key timing
+down_at = {}
+held = set()
+pending = {}          # code -> timer waiting to see if a second tap follows
+
+
+def on_down(code):
+    down_at[code] = time.monotonic()
+    t = pending.pop(code, None)
+    if t:                                          # second tap within DOUBLE seconds
+        t.cancel()
+        held.add(code)                             # swallow this press's release
+        run(code, "double")
+        return
+
+    def hold_check(stamp=down_at[code]):
+        if down_at.get(code) == stamp:
+            held.add(code)
+            run(code, "hold")
+    threading.Timer(HOLD, hold_check).start()
+
+
+def on_up(code):
+    down_at.pop(code, None)
+    if code in held:
+        held.discard(code)
+        return
+    if "double" in ACTIONS[code]:
+        t = threading.Timer(DOUBLE, lambda: (pending.pop(code, None), run(code, "tap")))
+        pending[code] = t
+        t.start()
+    else:
+        run(code, "tap")
+
+
+# ------------------------------------------------------------- input devices
+def open_devices(devs):
+    for path in glob.glob("/dev/input/event*"):
+        if path in devs.values():
+            continue
+        name = ""
+        try:
+            name = open(f"/sys/class/input/{os.path.basename(path)}/device/name").read().strip()
+        except OSError:
+            pass
+        if name == MY_NAME:
+            continue
+        try:
+            devs[os.open(path, os.O_RDONLY | os.O_NONBLOCK)] = path
+        except OSError:
+            pass
+
+
+def main():
+    make_uinput()
+    devs = {}
+    open_devices(devs)
+    log(f"watching {len(devs)} input devices")
+    last_scan = time.monotonic()
+    while True:
+        if time.monotonic() - last_scan > 3:          # app windows add a virtual keyboard: pick it up
+            open_devices(devs)
+            last_scan = time.monotonic()
+        r, _, _ = select.select(list(devs), [], [], 1.0)
+        for fd in r:
+            try:
+                data = os.read(fd, SIZE * 32)
+            except OSError:
+                os.close(fd)
+                devs.pop(fd, None)
+                continue
+            for i in range(0, len(data) - SIZE + 1, SIZE):
+                _, _, typ, code, value = struct.unpack(FMT, data[i:i + SIZE])
+                if typ != EV_KEY or value == 2:
+                    continue
+                if screen_off and value == 1:             # any key wakes the screen
+                    run(F15, "tap")
+                    if code in ACTIONS:
+                        held.add(code)
+                    continue
+                if code in ACTIONS:
+                    (on_down if value == 1 else on_up)(code)
+
+
+main()

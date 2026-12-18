@@ -1,0 +1,61 @@
+#!/usr/bin/python3
+"""Xombie OS battery reader: the HackberryPi Zero's MAX17048 fuel gauge (I2C 0x36).
+
+Writes /run/xombie/battery once a minute:  <percent> <volts> <charging 0|1>
+The Hub's status bar shows it. Finds the gauge on whichever I2C bus it sits (the panel's bus).
+"""
+import fcntl, glob, os, subprocess, time
+
+ADDR, I2C_SLAVE_FORCE = 0x36, 0x0706
+OUT = "/run/xombie/battery"
+
+
+def find_bus():
+    subprocess.run(["modprobe", "i2c-dev"], check=False)
+    for bus in sorted(glob.glob("/dev/i2c-*")):
+        try:
+            fd = os.open(bus, os.O_RDWR)
+            fcntl.ioctl(fd, I2C_SLAVE_FORCE, ADDR)
+            if reg(fd, 0x08)[0] == 0x00:          # VERSION register: 0x00 0x1X on a MAX17048
+                return fd
+            os.close(fd)
+        except OSError:
+            pass
+    return None
+
+
+def reg(fd, r):
+    os.write(fd, bytes([r]))
+    return os.read(fd, 2)
+
+
+def main():
+    fd = None
+    while True:
+        if fd is None:
+            fd = find_bus()
+            if fd is None:
+                time.sleep(300)                   # no gauge on this device: look again now and then
+                continue
+        try:
+            soc = reg(fd, 0x04)
+            vcell = reg(fd, 0x02)
+            crate = reg(fd, 0x16)
+            pct = min(100, round(soc[0] + soc[1] / 256))
+            volts = ((vcell[0] << 8) | vcell[1]) * 78.125e-6
+            rate = int.from_bytes(crate, "big", signed=True) * 0.208   # % per hour
+            charging = 1 if rate > 0.5 else 0
+            os.makedirs(os.path.dirname(OUT), exist_ok=True)
+            with open(OUT + ".tmp", "w") as f:
+                f.write(f"{pct} {volts:.2f} {charging}\n")
+            os.replace(OUT + ".tmp", OUT)
+        except OSError:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            fd = None
+        time.sleep(60)
+
+
+main()

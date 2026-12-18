@@ -196,7 +196,13 @@ def bluetooth_on():
 
 
 def battery_text():
-    """Battery percentage if the hardware reports one (the Hackberry may not)."""
+    """Battery percentage: the HackberryPi's fuel gauge (read by xombie-battery), or the kernel's."""
+    try:
+        parts = read("/run/xombie/battery", "").split()
+        if len(parts) >= 3 and time.time() - os.path.getmtime("/run/xombie/battery") < 300:
+            return f"{'⚡' if parts[2] == '1' else ''}{int(parts[0])}%"
+    except (OSError, ValueError):
+        pass
     try:
         for name in sorted(os.listdir("/sys/class/power_supply")):
             base = f"/sys/class/power_supply/{name}"
@@ -1292,6 +1298,13 @@ class HubApp(Gtk.Application):
         return False
 
     def do_activate(self):
+        cmd_file = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "xombie-hub.cmd")
+        page = read(cmd_file, "").strip()
+        if page:
+            try:
+                os.remove(cmd_file)
+            except OSError:
+                pass
         if not self.win:
             log("hub starting")
             self.win = Hub(self)
@@ -1302,7 +1315,7 @@ class HubApp(Gtk.Application):
             GLib.idle_add(self.mark_ready)
             return
         subprocess.call(["pkill", "-TERM", "-f", "/usr/bin/xombie-run"])   # home closes Cardputer app windows
-        self.win.goto("home")
+        self.win.goto(page if page in ("power", "settings") else "home")      # Menu held: Power page
         self.win.present()
         # Normally the Hub is already in front once the app window is gone. Only if something else
         # (like the desktop) kept the focus do we re-map the window - that re-map is what used to

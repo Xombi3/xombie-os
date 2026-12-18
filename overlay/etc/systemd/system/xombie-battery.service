@@ -1,0 +1,12 @@
+[Unit]
+Description=Xombie OS battery reader (HackberryPi fuel gauge)
+After=local-fs.target
+
+[Service]
+ExecStart=/usr/lib/xombie/xombie-battery
+Restart=on-failure
+RestartSec=30
+Nice=10
+
+[Install]
+WantedBy=multi-user.target
