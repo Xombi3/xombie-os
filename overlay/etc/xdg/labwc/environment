@@ -13,5 +13,6 @@ XKB_DEFAULT_MODEL=pc105
 XKB_DEFAULT_LAYOUT=us
 
 GTK_THEME=PiXonyx
-# Call key sends Caps Lock: stop it locking capitals (Xombie uses it as "open")
-XKB_DEFAULT_OPTIONS=caps:none
+# Call key (key 1) sends Caps Lock: never lock capitals. It is "open" on its own (tap) and a
+# modifier for key 1 + W/S (volume) and key 1 + A/D (brightness).
+XKB_DEFAULT_OPTIONS=caps:hyper

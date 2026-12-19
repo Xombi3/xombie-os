@@ -188,6 +188,8 @@ ACTIONS = {
 }
 NAMES = {F13: "key 2", F14: "key 3", F15: "key 4", KEY_CAPS: "key 1"}
 HOLD_FOR = {KEY_CAPS: 1.0}
+COMBO_KEYS = {17, 31, 30, 32}          # W S A D
+COMBO_FILE = "/run/xombie/caps-combo"
 
 
 def run(code, kind):
@@ -277,6 +279,16 @@ def main():
                     if code in ACTIONS and code != KEY_CAPS:
                         held.add(code)
                     continue
+                if value == 1 and code in COMBO_KEYS and KEY_CAPS in down_at:
+                    # key 1 + W/S/A/D (volume / brightness): not a hold, not an "open"
+                    down_at[KEY_CAPS] = None
+                    held.add(KEY_CAPS)
+                    try:
+                        with open(COMBO_FILE, "w") as f:
+                            f.write(str(time.time()))
+                        os.chmod(COMBO_FILE, 0o644)
+                    except OSError:
+                        pass
                 if code in ACTIONS:
                     (on_down if value == 1 else on_up)(code)
 

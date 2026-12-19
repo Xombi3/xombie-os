@@ -67,7 +67,7 @@ case "${1:-}" in
         done
         # the user's own labwc files override ours: keep autostart and shortcuts in step with Xombie's
         if [ -d "$h/.config/labwc" ]; then
-            for f in autostart rc.xml; do
+            for f in autostart rc.xml environment; do
                 cmp -s "/etc/xdg/labwc/$f" "$h/.config/labwc/$f" || cp -f "/etc/xdg/labwc/$f" "$h/.config/labwc/$f"
             done
         fi

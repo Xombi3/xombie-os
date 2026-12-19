@@ -39,6 +39,12 @@
     <numlock>off</numlock>
     <default />
     <!-- Xombie OS: volume & brightness with an on-screen meter -->
+    <!-- HackberryPi: hold key 1 (Call) + W/S for volume, + A/D for brightness -->
+    <keybind key="W-w"><action name="Execute" command="/usr/bin/xombie-osd volume up" /></keybind>
+    <keybind key="W-s"><action name="Execute" command="/usr/bin/xombie-osd volume down" /></keybind>
+    <keybind key="W-d"><action name="Execute" command="/usr/bin/xombie-osd brightness up" /></keybind>
+    <keybind key="W-a"><action name="Execute" command="/usr/bin/xombie-osd brightness down" /></keybind>
+    <!-- other keyboards: Alt + arrows -->
     <keybind key="A-Up"><action name="Execute" command="/usr/bin/xombie-osd volume up" /></keybind>
     <keybind key="A-Down"><action name="Execute" command="/usr/bin/xombie-osd volume down" /></keybind>
     <keybind key="A-Right"><action name="Execute" command="/usr/bin/xombie-osd brightness up" /></keybind>
