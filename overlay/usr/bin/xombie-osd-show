@@ -76,6 +76,7 @@ class Meter(Gtk.Window):
         self.idle_id = None
         # without the layer shell the meter would be a normal window that steals focus: stay hidden
         self.usable = bool(GtkLayerShell and GtkLayerShell.is_supported()) or os.environ.get("XOMBIE_OSD_ANYWAY")
+        print("meter: layer shell", "yes" if self.usable else "NO (meter stays hidden)", flush=True)
 
     def show_value(self, line):
         parts = line.split()

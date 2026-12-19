@@ -212,6 +212,9 @@ case "${1:-}" in
         echo "== collected at $tag: $(date)"
         echo "-- autostart breadcrumb"; cat /run/user/1000/xombie-autostart.log "$h/.cache/xombie-autostart.log" 2>/dev/null
         echo "-- bluetooth pairing"; tail -80 "$h/.cache/xombie-bt.log" 2>/dev/null
+        echo "-- volume / brightness keys"; tail -30 /run/user/1000/xombie-osd.log 2>/dev/null
+        echo "  keyboard: $(grep -h XKB_DEFAULT_OPTIONS /etc/xdg/labwc/environment "$h/.config/labwc/environment" 2>/dev/null | tr '\n' ' ')"
+        echo "  gammastep: $(pgrep -a gammastep | head -2 | tr '\n' ' ')   labwc env: $(tr '\0' '\n' < /proc/$(pgrep -x labwc | head -1)/environ 2>/dev/null | grep XKB | tr '\n' ' ')"
         echo "-- trackpad keys / battery"; cat /run/xombie/trackkeys.log /run/xombie/battery 2>/dev/null
         echo "-- hdmi"; cat /run/user/1000/xombie-hdmi.log 2>/dev/null; for st in /sys/class/drm/card*-*/status; do echo "  $st: $(cat "$st")"; done
         echo "  fb0: $(cat /sys/class/graphics/fb0/virtual_size 2>/dev/null) $(cat /sys/class/graphics/fb0/modes 2>/dev/null | tr '\n' ' ')"; journalctl -b -u xombie-compositor --no-pager 2>/dev/null | grep -m3 "panel"

@@ -10,6 +10,8 @@ RUN="${XDG_RUNTIME_DIR:-/tmp}"
 FIFO="$RUN/xombie-osd.fifo"
 BFILE="$HOME/.config/xombie/brightness"
 STEP=10
+LOG="$RUN/xombie-osd.log"
+echo "$(date +%T) $*" >> "$LOG"
 
 show() {   # kind value(0-100) [note]
     if [ -p "$FIFO" ] && pgrep -u "$(id -u)" -f xombie-osd-show >/dev/null 2>&1; then
@@ -17,7 +19,7 @@ show() {   # kind value(0-100) [note]
         timeout 1 sh -c 'printf "%s\n" "$1" > "$2"' _ "$*" "$FIFO" 2>/dev/null &
     else
         rm -f "$FIFO"; mkfifo "$FIFO" 2>/dev/null
-        setsid /usr/bin/xombie-osd-show "$FIFO" "$*" >/dev/null 2>&1 &
+        setsid /usr/bin/xombie-osd-show "$FIFO" "$*" >> "$LOG" 2>&1 &
     fi
 }
 
