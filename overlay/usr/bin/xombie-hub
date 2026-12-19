@@ -68,6 +68,9 @@ button.tile:focus {
 }
 button.tile label.name { font-size: 13px; font-weight: bold; color: #eafff8; }
 button.tile label.sub  { font-size: 9px; color: #8fc2b8; }
+@keyframes xombie-glow { 0%% { opacity: 1.0; } 50%% { opacity: 0.35; } 100%% { opacity: 1.0; } }
+label.badge { color: #8cff5a; font-size: 18px; font-weight: bold; text-shadow: 0 0 6px #8cff5a;
+              animation: xombie-glow 1.6s ease-in-out infinite; margin: 0 4px; }
 
 entry {
   background-color: #0b3b3c; color: #eafff8; border: 2px solid @accent;
@@ -595,12 +598,19 @@ class Hub(Gtk.ApplicationWindow):
             b.get_style_context().add_class("tile")
             v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER)
             path = icon if os.path.isabs(icon) else f"{ICONS}/{icon}.png"
+            top = Gtk.Overlay()
+            iconbox = Gtk.Box(halign=Gtk.Align.CENTER)
+            top.add(iconbox)
             if os.path.exists(path):
                 try:
                     img = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_size(path, 36, 36))
-                    v.pack_start(img, False, False, 0)
+                    iconbox.pack_start(img, False, False, 0)
                 except GLib.Error:
                     pass
+            b.badge = Gtk.Label(label="●", halign=Gtk.Align.END, valign=Gtk.Align.START, no_show_all=True)
+            b.badge.get_style_context().add_class("badge")
+            top.add_overlay(b.badge)
+            v.pack_start(top, False, False, 0)
             b.name_label = label(ttl, "name", xalign=0.5)
             b.sub_label = label(sub, "sub", xalign=0.5)
             v.pack_start(b.name_label, False, False, 0)
@@ -609,6 +619,9 @@ class Hub(Gtk.ApplicationWindow):
             b.connect("clicked", lambda _b, a=action: a())
             g.attach(b, i % COLS, i // COLS, 1, 1)
             buttons.append(b)
+            if getattr(self, "update_ready", None) and (name, ttl) in (("home", "Settings"), ("settings", "Rise")):
+                b.badge.show()
+                b.sub_label.set_text("Update ready!" if ttl == "Settings" else f"Xombie {self.update_ready} ready")
             if ttl == "Theme":
                 self.theme_tile = b
             elif ttl == "Text size":
@@ -710,17 +723,23 @@ class Hub(Gtk.ApplicationWindow):
                 log("rise: update available", out)
                 GLib.idle_add(self.rise_found, out)
         threading.Thread(target=work, daemon=True).start()
-        GLib.timeout_add_seconds(6 * 3600, self.rise_check)
+        GLib.timeout_add_seconds(3 * 3600, self.rise_check)
         return False
 
     def rise_found(self, version):
+        """A new Xombie is out: a glowing dot on the Settings and Rise tiles (stays until updated)."""
+        first = getattr(self, "update_ready", None) != version
+        self.update_ready = version
         for b in self.grids.get("home", []):
             if b.name_label.get_text() == "Settings":
                 b.sub_label.set_text("Update ready!")
+                b.badge.show()
         for b in self.grids.get("settings", []):
             if b.name_label.get_text() == "Rise":
                 b.sub_label.set_text(f"Xombie {version} ready")
-        self.flash(f"Xombie {version} has risen! Settings > Rise to install.", 12)
+                b.badge.show()
+        if first:
+            self.flash(f"Xombie {version} has risen! Settings > Rise to install.", 12)
         return False
 
     def power(self, action):

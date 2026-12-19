@@ -38,6 +38,16 @@
   <keyboard>
     <numlock>off</numlock>
     <default />
+    <!-- Xombie OS: volume & brightness with an on-screen meter -->
+    <keybind key="A-Up"><action name="Execute" command="/usr/bin/xombie-osd volume up" /></keybind>
+    <keybind key="A-Down"><action name="Execute" command="/usr/bin/xombie-osd volume down" /></keybind>
+    <keybind key="A-Right"><action name="Execute" command="/usr/bin/xombie-osd brightness up" /></keybind>
+    <keybind key="A-Left"><action name="Execute" command="/usr/bin/xombie-osd brightness down" /></keybind>
+    <keybind key="XF86AudioRaiseVolume"><action name="Execute" command="/usr/bin/xombie-osd volume up" /></keybind>
+    <keybind key="XF86AudioLowerVolume"><action name="Execute" command="/usr/bin/xombie-osd volume down" /></keybind>
+    <keybind key="XF86AudioMute"><action name="Execute" command="/usr/bin/xombie-osd volume mute" /></keybind>
+    <keybind key="XF86MonBrightnessUp"><action name="Execute" command="/usr/bin/xombie-osd brightness up" /></keybind>
+    <keybind key="XF86MonBrightnessDown"><action name="Execute" command="/usr/bin/xombie-osd brightness down" /></keybind>
     <keybind key="C-A-Left">
       <action name="SnapToEdge" direction="left" />
     </keybind>
