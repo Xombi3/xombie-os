@@ -524,7 +524,6 @@ class Hub(Gtk.ApplicationWindow):
         self.stack.add_named(self.build_wifipw(), "wifipw")
 
         self.connect("key-press-event", self.on_key)
-        self.connect("key-release-event", self.on_key_release)
         self.add_events(Gdk.EventMask.POINTER_MOTION_MASK)
         self.pointer_hidden = False
         self.connect("motion-notify-event", lambda *_: self.pointer(True) or False)
@@ -1486,34 +1485,18 @@ class Hub(Gtk.ApplicationWindow):
         win.set_cursor(None if visible else Gdk.Cursor.new_for_display(self.get_display(),
                                                                          Gdk.CursorType.BLANK_CURSOR))
 
-    def on_key_release(self, _w, event):
-        if not (event.hardware_keycode == 66 or event.keyval in (Gdk.KEY_Caps_Lock, Gdk.KEY_Hyper_L)):
-            return False
-        down, self.caps_down = getattr(self, "caps_down", 0), 0
-        if not down or time.time() - down > 0.9:
-            return True                                  # held: the trackpad-keys service went Home
-        try:
-            if os.path.getmtime("/run/xombie/caps-combo") >= down - 0.05:
-                return True                              # used with W/S/A/D
-        except OSError:
-            pass
-        focus = self.get_focus()
-        if isinstance(focus, Gtk.Entry):
-            focus.emit("activate")
-        elif focus is not None:
-            focus.activate()
-        return True
-
     def on_key(self, _w, event):
         # While an app is open on top, its keys must not also press Hub tiles underneath
         # (that used to open a second Store, and two Stores fought over the screen).
         if app_window_open() or time.time() - self.last_launch.get("_any", 0) < 6:
             return True
         self.pointer(False)
-        if event.hardware_keycode == 66 or event.keyval in (Gdk.KEY_Caps_Lock, Gdk.KEY_Hyper_L):
-            # Call key (key 1) = open, on release: holding it goes Home, and key 1 + W/S/A/D is volume/brightness
-            if not getattr(self, "caps_down", 0):
-                self.caps_down = time.time()
+        if event.hardware_keycode == 66 or event.keyval == Gdk.KEY_Caps_Lock:   # Call key = open
+            focus = self.get_focus()
+            if isinstance(focus, Gtk.Entry):
+                focus.emit("activate")
+            elif focus is not None:
+                focus.activate()
             return True
         if event.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK):
             return False
