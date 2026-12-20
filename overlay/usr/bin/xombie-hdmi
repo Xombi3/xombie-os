@@ -8,7 +8,7 @@
 #   xombie-hdmi toggle     swap between the TV and the 4" screen (cable stays in)
 #
 # Settings (written by Hub > Settings > Display) in ~/.config/xombie/hdmi:
-#   mode=720p|1080p|auto      sound=tv|keep      enabled=yes|no
+#   mode=720p|1080p|auto      sound=tv|keep      enabled=yes|no      dock=desktop|hub
 # Log: $XDG_RUNTIME_DIR/xombie-hdmi.log
 
 CONF="$HOME/.config/xombie/hdmi"
@@ -52,9 +52,11 @@ pick_mode() {
     echo "$m"
 }
 
-# 1080p gets a bigger scale so the Hub is the same size on the TV as at 720p
+# 1080p gets a bigger scale so the Hub is the same size on the TV as at 720p.
+# Dock Mode (a desktop on the TV) uses desktop sizes instead: 1x at 720p, 1.5x at 1080p.
 tv_scale() {
     s=$(scale)
+    [ "$(conf dock desktop)" = desktop ] && s=1
     case "$1" in 1920x*|2560x*|3840x*) echo "$s" | awk '{printf "%.2f", $1 * 1.5}' ;; *) echo "$s" ;; esac
 }
 
@@ -93,6 +95,7 @@ dock() {
         echo docked > "$STATE"
         log "docked: $tv ${m:-preferred} scale $s (panel ${panel:-none} off)"
         sound_to_tv
+        [ "$(conf dock desktop)" = desktop ] && /usr/bin/xombie-dockmode on
     else
         log "TV did not come on; staying on the 4\" screen"
         undock
@@ -114,6 +117,7 @@ undock() {
     [ "$(cat "$STATE" 2>/dev/null)" = docked ] && log "undocked: back on ${panel:-the 4\" screen}"
     echo handheld > "$STATE"
     sound_back
+    /usr/bin/xombie-dockmode off
 }
 
 apply() {

@@ -1,0 +1,71 @@
+#!/bin/sh
+# Xombie OS Dock Mode: on a TV the HackberryPi becomes a desktop computer.
+#   xombie-dockmode on     taskbar + desktop, windows with title bars that you move and resize,
+#                          the Hub as a window you can keep open next to other apps
+#   xombie-dockmode off    back to the handheld: full-screen Hub, apps open full screen
+#   xombie-dockmode status
+# Called by xombie-hdmi when the TV is plugged in / out (if Settings > Display > Dock Mode is on).
+# Log: $XDG_RUNTIME_DIR/xombie-hdmi.log (shared with xombie-hdmi)
+
+RUN="${XDG_RUNTIME_DIR:-/tmp}"
+LOG="$RUN/xombie-hdmi.log"
+STATE="$RUN/xombie-dockmode"
+RC_USER="$HOME/.config/labwc/rc.xml"
+RC_SYS=/etc/xdg/labwc/rc.xml
+CLASSIC="$HOME/.config/xombie/classic-desktop"
+
+log() { echo "$(date +%T) dockmode: $*" >> "$LOG"; }
+
+reconfigure() {   # make labwc re-read rc.xml
+    if [ -n "$LABWC_PID" ] && kill -0 "$LABWC_PID" 2>/dev/null; then
+        kill -HUP "$LABWC_PID"
+    else
+        pkill -HUP -x labwc
+    fi
+}
+
+desktop_rc() {    # Xombie's rc.xml without the "every window full screen" rule
+    mkdir -p "$(dirname "$RC_USER")"
+    python3 - "$RC_SYS" "$RC_USER" <<'PY'
+import re, sys
+src, dst = sys.argv[1], sys.argv[2]
+s = open(src).read()
+# drop the handheld rule: <windowRule identifier="*" type="normal"><action name="Maximize" /></windowRule>
+s = re.sub(r'\s*<windowRule identifier="\*" type="normal">\s*<action name="Maximize" />\s*</windowRule>', "", s)
+# title bars and a little room around windows on the big screen
+s = s.replace("<!-- Xombie OS: small screen", "<!-- Xombie OS (Dock Mode: desktop on the TV): small screen")
+open(dst, "w").write(s)
+PY
+}
+
+panel_on() {
+    pgrep -u "$(id -u)" -x wf-panel-pi >/dev/null || setsid /usr/bin/wf-panel-pi >/dev/null 2>&1 &
+    pgrep -u "$(id -u)" -f "pcmanfm-pi" >/dev/null || setsid /usr/bin/pcmanfm-pi >/dev/null 2>&1 &
+}
+
+panel_off() {
+    [ -e "$CLASSIC" ] && return 0                 # the classic desktop keeps its panel anyway
+    pkill -u "$(id -u)" -x wf-panel-pi 2>/dev/null
+    pkill -u "$(id -u)" -f "pcmanfm-pi" 2>/dev/null
+}
+
+case "$1" in
+    on)
+        [ "$(cat "$STATE" 2>/dev/null)" = on ] && exit 0
+        desktop_rc && reconfigure
+        panel_on
+        echo on > "$STATE"
+        log "on: desktop with taskbar"
+        /usr/bin/xombie-hub >/dev/null 2>&1 &      # the Hub sees the state and becomes a window
+        ;;
+    off)
+        [ "$(cat "$STATE" 2>/dev/null)" = on ] || exit 0
+        cp -f "$RC_SYS" "$RC_USER" 2>/dev/null && reconfigure
+        panel_off
+        echo off > "$STATE"
+        log "off: handheld"
+        /usr/bin/xombie-hub >/dev/null 2>&1 &      # back to the full-screen Hub
+        ;;
+    status) cat "$STATE" 2>/dev/null || echo off ;;
+    *) echo "usage: xombie-dockmode on|off|status" >&2; exit 2 ;;
+esac

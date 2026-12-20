@@ -108,7 +108,7 @@ HDMI_MODES = [("720p", "720p"), ("1080p", "1080p (slower)"), ("auto", "TV's choi
 
 
 def hdmi_conf():
-    conf = {"enabled": "yes", "mode": "720p", "sound": "tv"}
+    conf = {"enabled": "yes", "mode": "720p", "sound": "tv", "dock": "desktop"}
     for line in read(HDMI_FILE, "").splitlines():
         if "=" in line:
             k, v = line.split("=", 1)
@@ -285,6 +285,11 @@ SEEN_FILE = os.path.expanduser("~/.config/xombie/seen-version")
 NEWS_FILE = "/usr/share/xombie/whats-new.md"
 
 
+def dock_desktop():
+    """True while Dock Mode has turned the TV into a desktop (the Hub is then a window)."""
+    return read(os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "xombie-dockmode"), "") == "on"
+
+
 def link_info():
     """Xombie Link's address and PIN while it runs, else None."""
     try:
@@ -453,6 +458,8 @@ class Hub(Gtk.ApplicationWindow):
         geo = mon.get_geometry() if mon else None
         self.set_default_size(geo.width if geo else 480, geo.height if geo else 480)
         self.fullscreen()                       # above the panel: the Hub is the whole screen
+        if dock_desktop():
+            GLib.idle_add(lambda: self.refit() and False)   # started while docked: a window on the TV desktop
         # HDMI plugged in or out: the Hub moves to the other screen; fill it again
         disp = Gdk.Display.get_default()
         disp.connect("monitor-added", lambda *_: GLib.timeout_add(600, self.refit))
@@ -524,6 +531,7 @@ class Hub(Gtk.ApplicationWindow):
         self.stack.add_named(self.build_wifipw(), "wifipw")
 
         self.connect("key-press-event", self.on_key)
+        self.connect("delete-event", self.on_close)
         self.add_events(Gdk.EventMask.POINTER_MOTION_MASK)
         self.pointer_hidden = False
         self.connect("motion-notify-event", lambda *_: self.pointer(True) or False)
@@ -1034,8 +1042,20 @@ class Hub(Gtk.ApplicationWindow):
 
     def refit(self):
         self.unfullscreen()
+        self.as_window = dock_desktop()
+        if self.as_window:
+            # Dock Mode: an ordinary window on the TV desktop, next to other apps
+            self.set_decorated(True)
+            self.set_resizable(True)
+            self.resize(980, 640)
+            return False
         GLib.timeout_add(150, lambda: self.fullscreen() or False)
         return False
+
+    def on_close(self, *_):
+        """The title bar's X (Dock Mode) only tucks the Hub away; the Menu key brings it back."""
+        self.iconify()
+        return True
 
     # display
     def opts_display(self):
@@ -1063,9 +1083,13 @@ class Hub(Gtk.ApplicationWindow):
                   lambda: hdmi_set("enabled", "no" if hc["enabled"] == "yes" else "yes") or None),
                  ("TV resolution", dict(HDMI_MODES).get(hc["mode"], hc["mode"]),
                   lambda: hdmi_set("mode", nxt) or "Switching the TV..."),
+                 ("Dock Mode", "desktop" if hc.get("dock", "desktop") == "desktop" else "big Hub",
+                  lambda: hdmi_set("dock", "hub" if hc.get("dock", "desktop") == "desktop" else "desktop")
+                  or "Applies the next time the TV is plugged in"),
                  ("TV sound", "on the TV" if hc["sound"] == "tv" else "stays here",
                   lambda: hdmi_set("sound", "keep" if hc["sound"] == "tv" else "tv") or None)]
-        note = "Plug in a mini-HDMI cable and everything moves to the TV; unplug to come back."
+        note = ("Plug in a mini-HDMI cable and everything moves to the TV; unplug to come back. "
+                "Dock Mode makes the TV a desktop: taskbar, windows you can move, the Hub as a window.")
         if not bl:
             note = "This screen has no brightness control. " + note
         return rows, note
@@ -1594,6 +1618,8 @@ class HubApp(Gtk.Application):
             return
         subprocess.call(["pkill", "-TERM", "-f", "/usr/bin/xombie-run"])   # home closes Cardputer app windows
         self.win.goto(page if page in ("power", "settings") else "home")      # Menu held: Power page
+        if dock_desktop() != getattr(self.win, "as_window", False):
+            self.win.refit()                                                  # Dock Mode on/off: window or full screen
         self.win.present()
         # Normally the Hub is already in front once the app window is gone. Only if something else
         # (like the desktop) kept the focus do we re-map the window - that re-map is what used to
