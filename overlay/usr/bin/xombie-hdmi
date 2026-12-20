@@ -60,6 +60,16 @@ tv_scale() {
     case "$1" in 1920x*|2560x*|3840x*) echo "$s" | awk '{printf "%.2f", $1 * 1.5}' ;; *) echo "$s" ;; esac
 }
 
+# The HyperPixel's backlight stays lit when its picture is switched off, showing a fading
+# ghost (a vertical line). Turn the light off with the picture, and on only after it is back.
+backlight() {   # on|off
+    for b in /sys/class/backlight/*; do
+        [ -f "$b/brightness" ] || continue
+        if [ "$1" = on ]; then v=$(cat "$b/max_brightness"); else v=0; fi
+        echo "$v" | sudo -n tee "$b/brightness" >/dev/null 2>&1
+    done
+}
+
 sound_to_tv() {
     [ "$(conf sound tv)" = tv ] || return 0
     sink=$(pactl list short sinks 2>/dev/null | awk 'tolower($2) ~ /hdmi/ {print $2; exit}')
@@ -91,7 +101,7 @@ dock() {
         wlr-randr --output "$tv" --on --scale "$s" >> "$LOG" 2>&1
     fi
     if wlr-randr 2>/dev/null | awk -v o="$tv" '$1==o{f=1} f&&/Enabled:/{print $2; exit}' | grep -q yes; then
-        [ -n "$panel" ] && wlr-randr --output "$panel" --off >> "$LOG" 2>&1
+        [ -n "$panel" ] && { backlight off; wlr-randr --output "$panel" --off >> "$LOG" 2>&1; }
         echo docked > "$STATE"
         log "docked: $tv ${m:-preferred} scale $s (panel ${panel:-none} off)"
         sound_to_tv
@@ -110,6 +120,7 @@ undock() {
             wlr-randr --output "$panel" --on --scale "$(scale)" >> "$LOG" 2>&1 && break
             sleep 0.5; panel=$(panel_out)
         done
+        ( sleep 0.6; backlight on ) &              # light up once a fresh picture is on it
     else
         log "no 4\" screen output found!"; outputs >> "$LOG"
     fi

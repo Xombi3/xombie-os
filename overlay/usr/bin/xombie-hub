@@ -1617,6 +1617,11 @@ class HubApp(Gtk.Application):
             GLib.idle_add(self.mark_ready)
             return
         subprocess.call(["pkill", "-TERM", "-f", "/usr/bin/xombie-run"])   # home closes Cardputer app windows
+        if page == "dock":
+            # Dock Mode just started: become a normal window and get out of the way (taskbar has it)
+            self.win.refit()
+            GLib.timeout_add(500, lambda: self.win.iconify() or False)
+            return
         self.win.goto(page if page in ("power", "settings") else "home")      # Menu held: Power page
         if dock_desktop() != getattr(self.win, "as_window", False):
             self.win.refit()                                                  # Dock Mode on/off: window or full screen
