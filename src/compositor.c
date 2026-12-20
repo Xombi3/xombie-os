@@ -146,6 +146,20 @@ static void draw_screen(struct fbout *o, const uint16_t *src)
 #define BR 36
 #define MAXF 40
 #define BOOT_DIR "/usr/share/xombie/boot/"
+#define MOD_BOOT_DIR "/var/lib/xombie/boot/"   /* a boot-animation mod (Hub > Settings > Mods) */
+
+/* A file of the boot scene: the mod's version if a boot mod is on, else Xombie's own. */
+static const char *bpath(const char *name)
+{
+    static char buf[4][160];
+    static int n;
+    char *p = buf[n++ & 3];
+    snprintf(p, 160, MOD_BOOT_DIR "%s", name);
+    if (access(p, R_OK) == 0)
+        return p;
+    snprintf(p, 160, BOOT_DIR "%s", name);
+    return p;
+}
 #define GRAVE_FLAG "/run/xombie/graveyard"
 static char b_txt[BR][BC + 2], b_col[BR][BC + 2];          /* the scene */
 static char s_txt[BR][BC], s_col[BR][BC];                  /* what is on screen now */
@@ -169,7 +183,7 @@ static int read_grid(FILE *f, char (*dst)[BC + 2])
 
 static void hand_load(void)
 {
-    FILE *ft = fopen(BOOT_DIR "hand.txt", "r"), *fc = fopen(BOOT_DIR "hand.col", "r");
+    FILE *ft = fopen(bpath("hand.txt"), "r"), *fc = fopen(bpath("hand.col"), "r");
     int n = 0, rise = 0, n2 = 0, r2 = 0;
     char l1[64] = "", l2[64] = "";          /* header read as a whole line: blank rows after it are data */
     if (ft && fc && fgets(l1, sizeof(l1), ft) && fgets(l2, sizeof(l2), fc) &&
@@ -196,7 +210,7 @@ static int boot_load(void)
     int ok = b_font && b_cw > 0 && b_ch > 0 && fread(b_font, 1, sz, f) == sz;
     fclose(f);
     if (!ok) return 0;
-    const char *names[2] = { BOOT_DIR "art.txt", BOOT_DIR "art.col" };
+    const char *names[2] = { bpath("art.txt"), bpath("art.col") };
     for (int k = 0; k < 2; k++) {
         f = fopen(names[k], "r");
         if (!f) return 0;

@@ -317,6 +317,22 @@ case "${1:-}" in
     echo "$next" > /var/lib/xombie/theme
     ln -sfn "/usr/share/xombie/themes/$next/wallpaper.png" /var/lib/xombie/wallpaper.png
     ;;
+  bootart)
+    # A boot-animation mod: copy its scene (plain text grids, 60x36) where the boot reads it.
+    #   bootart /home/xombie/.local/share/xombie/mods/<id>/boot     bootart off
+    dest=/var/lib/xombie/boot
+    if [ "${2:-}" = off ]; then rm -rf "$dest"; exit 0; fi
+    src=$(realpath -e "${2:-/nonexistent}" 2>/dev/null) || exit 2
+    case "$src" in /home/*/.local/share/xombie/mods/*/boot) ;; *) exit 2 ;; esac
+    [ -f "$src/art.txt" ] && [ -f "$src/art.col" ] || exit 3
+    rm -rf "$dest.new"; mkdir -p "$dest.new"
+    for f in art.txt art.col hand.txt hand.col; do
+        [ -f "$src/$f" ] || continue
+        [ "$(stat -c %s "$src/$f")" -le 262144 ] || exit 4           # text grids are small
+        install -m644 "$src/$f" "$dest.new/$f"
+    done
+    rm -rf "$dest"; mv "$dest.new" "$dest"
+    ;;
   scale)
     case "${2:-}" in 1|1.25|1.5|1.75|2) echo "$2" > /var/lib/xombie/scale ;; *) exit 2 ;; esac
     ;;

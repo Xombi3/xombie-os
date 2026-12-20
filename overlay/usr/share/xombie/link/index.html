@@ -93,6 +93,7 @@
     <button data-tab="type">Type</button>
     <button data-tab="apps">Apps</button>
     <button data-tab="ir">Remote</button>
+    <button data-tab="mods">Mods</button>
     <button data-tab="backup">Backup</button>
     <button data-tab="power">Power</button>
   </nav>
@@ -163,6 +164,16 @@
       <h2>IR Remote</h2>
       <p class="muted" id="irnote"></p>
       <div id="irlist"></div>
+    </section>
+
+    <section id="mods">
+      <h2>Xombie Mods</h2>
+      <div class="card">
+        <p style="margin-top:0">Install a mod (<code>.zip</code>): extra Hub tiles, color themes, boot animations. Then switch it on on the HackberryPi in Settings &rsaquo; Mods.</p>
+        <label class="btn">Choose mod&hellip;<input type="file" id="modfile" accept=".zip,.xmod" hidden></label>
+        <p class="muted">Mods with tiles run their own programs: only install mods from people you trust.</p>
+      </div>
+      <div id="modlist"></div>
     </section>
 
     <section id="backup">
@@ -268,6 +279,7 @@ $$("nav button").forEach((b) => b.addEventListener("click", () => {
   if (b.dataset.tab === "files") loadFiles(cwd);
   if (b.dataset.tab === "apps") loadApps();
   if (b.dataset.tab === "ir") loadIR();
+  if (b.dataset.tab === "mods") loadMods();
   if (b.dataset.tab === "status") loadStatus();
   if (b.dataset.tab !== "screen") stopLive();
 }));
@@ -446,6 +458,42 @@ async function loadIR() {
     }
   } catch (e) { if (e.message !== "login") toast(e.message); }
 }
+
+// mods
+async function loadMods() {
+  try {
+    const list = await api("/api/mods");
+    const box = $("#modlist");
+    box.replaceChildren();
+    if (!list.length) { const p = document.createElement("p"); p.className = "muted"; p.textContent = "No mods installed yet."; box.append(p); }
+    for (const m of list) {
+      const c = document.createElement("div");
+      c.className = "card";
+      const t = document.createElement("div");
+      t.innerHTML = "<b></b> <span class='muted'></span>";
+      t.querySelector("b").textContent = m.name;
+      t.querySelector("span").textContent = `${m.on ? "on" : "off"} · ${m.kinds.join(", ")}${m.author ? " · by " + m.author : ""}`;
+      const d = document.createElement("p"); d.className = "muted"; d.textContent = m.description || "";
+      const rm = document.createElement("button"); rm.className = "warn"; rm.textContent = "Remove";
+      rm.onclick = async () => {
+        if (!confirm(`Remove ${m.name}?`)) return;
+        try { await post("/api/mods/remove", { id: m.id }); toast(`${m.name} removed`); loadMods(); } catch (e) { toast(e.message); }
+      };
+      c.append(t, d, rm);
+      box.append(c);
+    }
+  } catch (e) { if (e.message !== "login") toast(e.message); }
+}
+$("#modfile").onchange = async (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  try {
+    const r = await api("/api/mods/upload", { method: "POST", body: f });
+    toast(`${r.name} installed. Switch it on in Settings > Mods.`);
+    loadMods();
+  } catch (err) { toast(err.message); }
+};
 
 // backup
 $("#dobackup").onclick = () => {

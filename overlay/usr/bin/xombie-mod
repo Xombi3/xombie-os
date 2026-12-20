@@ -1,0 +1,168 @@
+#!/usr/bin/python3
+"""Xombie Mods: add Hub tiles, Hub color themes and boot animations made by anyone.
+
+    xombie-mod list                 installed mods (JSON)
+    xombie-mod install FILE.zip     install or update a mod from a .zip (or .xmod)
+    xombie-mod remove ID            remove a mod
+    xombie-mod import               install every .zip/.xmod in the boot drive's xombie-mods folder
+
+A mod is a folder (zipped to share) with a mod.json; see /usr/share/doc/xombie/MODS.md.
+Mods live in ~/.local/share/xombie/mods/<id>/. Prints JSON; exit code 0 = ok.
+"""
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import zipfile
+
+MODS = os.path.expanduser("~/.local/share/xombie/mods")
+BOOT_IMPORT = "/boot/firmware/xombie-mods"
+MAX_BYTES = 25 * 1024 * 1024
+MAX_FILES = 400
+COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def out(obj, code=0):
+    print(json.dumps(obj))
+    sys.exit(code)
+
+
+def slug(text):
+    s = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    return s[:40] or "mod"
+
+
+def check(meta, root):
+    """Validate a mod.json; returns (clean dict, problems)."""
+    probs = []
+    if not isinstance(meta, dict):
+        return None, ["mod.json must be an object"]
+    name = str(meta.get("name", "")).strip()[:40]
+    if not name:
+        probs.append("mod.json needs a name")
+    clean = {"id": slug(str(meta.get("id") or name)), "name": name,
+             "author": str(meta.get("author", ""))[:40], "version": str(meta.get("version", ""))[:16],
+             "description": str(meta.get("description", ""))[:200], "tiles": [], "theme": None, "boot": False}
+    for t in (meta.get("tiles") or [])[:6]:
+        if not isinstance(t, dict) or not t.get("name") or not t.get("run"):
+            probs.append("each tile needs a name and a run command")
+            continue
+        icon = str(t.get("icon", ""))
+        if icon and (icon.startswith("/") or ".." in icon or not os.path.isfile(os.path.join(root, icon))):
+            probs.append(f"tile icon {icon!r} isn't in the mod")
+            icon = ""
+        clean["tiles"].append({"name": str(t["name"])[:18], "sub": str(t.get("sub", ""))[:20],
+                               "icon": icon, "run": str(t["run"])[:300], "terminal": bool(t.get("terminal"))})
+    th = meta.get("theme")
+    if isinstance(th, dict):
+        colors = {k: str(th.get(k, "")) for k in ("accent", "top", "middle", "bottom")}
+        if all(COLOR.match(v) for v in colors.values()):
+            clean["theme"] = colors
+        else:
+            probs.append("theme needs accent, top, middle and bottom as #rrggbb colors")
+    if meta.get("boot"):
+        if os.path.isfile(os.path.join(root, "boot", "art.txt")) and os.path.isfile(os.path.join(root, "boot", "art.col")):
+            clean["boot"] = True
+        else:
+            probs.append("a boot mod needs boot/art.txt and boot/art.col")
+    if not (clean["tiles"] or clean["theme"] or clean["boot"]):
+        probs.append("the mod adds nothing (no tiles, theme or boot animation)")
+    return clean, probs
+
+
+def installed():
+    mods = []
+    for d in sorted(os.listdir(MODS)) if os.path.isdir(MODS) else []:
+        root = os.path.join(MODS, d)
+        try:
+            with open(os.path.join(root, "mod.json")) as f:
+                meta = json.load(f)
+        except (OSError, ValueError):
+            continue
+        clean, probs = check(meta, root)
+        if clean:
+            clean["id"] = d
+            clean["path"] = root
+            clean["problems"] = probs
+            mods.append(clean)
+    return mods
+
+
+def install(path):
+    if not zipfile.is_zipfile(path):
+        return {"ok": False, "error": f"{os.path.basename(path)} isn't a .zip"}
+    with zipfile.ZipFile(path) as z:
+        infos = z.infolist()
+        if len(infos) > MAX_FILES or sum(i.file_size for i in infos) > MAX_BYTES:
+            return {"ok": False, "error": "mod is too big (25 MB / 400 files at most)"}
+        names = [i.filename for i in infos]
+        if any(n.startswith("/") or ".." in n.split("/") or "\\" in n for n in names):
+            return {"ok": False, "error": "mod has unsafe file paths"}
+        # mod.json at the top, or inside a single top folder
+        prefix = ""
+        if "mod.json" not in names:
+            tops = {n.split("/", 1)[0] for n in names if "/" in n}
+            if len(tops) == 1 and f"{next(iter(tops))}/mod.json" in names:
+                prefix = next(iter(tops)) + "/"
+            else:
+                return {"ok": False, "error": "no mod.json in the zip"}
+        tmp = tempfile.mkdtemp(prefix="xombie-mod-")
+        try:
+            for i in infos:
+                if not i.filename.startswith(prefix) or i.is_dir():
+                    continue
+                rel = i.filename[len(prefix):]
+                if not rel:
+                    continue
+                dest = os.path.join(tmp, rel)
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                with z.open(i) as src, open(dest, "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+                mode = (i.external_attr >> 16) & 0o777
+                os.chmod(dest, 0o755 if mode & 0o100 else 0o644)
+            with open(os.path.join(tmp, "mod.json")) as f:
+                meta = json.load(f)
+            clean, probs = check(meta, tmp)
+            if not clean or not clean["name"] or not (clean["tiles"] or clean["theme"] or clean["boot"]):
+                return {"ok": False, "error": "; ".join(probs) or "bad mod.json"}
+            os.makedirs(MODS, exist_ok=True)
+            dest = os.path.join(MODS, clean["id"])
+            if os.path.exists(dest):
+                shutil.rmtree(dest)
+            shutil.move(tmp, dest)
+            tmp = None
+            return {"ok": True, "id": clean["id"], "name": clean["name"], "warnings": probs}
+        except (OSError, ValueError, KeyError) as e:
+            return {"ok": False, "error": f"couldn't install: {e}"}
+        finally:
+            if tmp:
+                shutil.rmtree(tmp, ignore_errors=True)
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "list"
+    if cmd == "list":
+        out({"ok": True, "mods": installed()})
+    if cmd == "install" and len(argv) > 2:
+        r = install(argv[2])
+        out(r, 0 if r["ok"] else 1)
+    if cmd == "remove" and len(argv) > 2:
+        d = os.path.join(MODS, slug(argv[2]))
+        if os.path.isdir(d):
+            shutil.rmtree(d)
+            out({"ok": True})
+        out({"ok": False, "error": "no such mod"}, 1)
+    if cmd == "import":
+        done = []
+        for f in sorted(os.listdir(BOOT_IMPORT)) if os.path.isdir(BOOT_IMPORT) else []:
+            if f.lower().endswith((".zip", ".xmod")):
+                r = install(os.path.join(BOOT_IMPORT, f))
+                done.append({"file": f, **r})
+        out({"ok": True, "imported": done})
+    out({"ok": False, "error": __doc__.strip().splitlines()[0]}, 64)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

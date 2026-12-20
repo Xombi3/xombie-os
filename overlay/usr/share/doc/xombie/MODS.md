@@ -1,0 +1,83 @@
+# Making Xombie Mods
+
+A Xombie Mod adds things to Xombie OS without touching the system:
+
+- **Tiles:** up to 6 extra tiles on the Hub home screen that run your own program or script.
+- **A theme:** the Hub's accent and background colors.
+- **A boot animation:** your own graveyard scene, and optionally the hand frames, for the boot screen and Rise.
+
+A mod is a folder with a `mod.json`. To share it, zip the folder. People install it either way:
+
+- copy the `.zip` into a folder called `xombie-mods` on the card's boot drive (from a PC), then **Settings > Mods > Import from the boot drive**, or
+- upload it from a phone or PC with **Xombie Link > Mods**.
+
+Then switch it on in **Settings > Mods**.
+
+## mod.json
+
+```json
+{
+  "id": "blood-moon",
+  "name": "Blood Moon",
+  "author": "you",
+  "version": "1",
+  "description": "A blood-red Hub, a red-sky boot and a fortune tile.",
+
+  "tiles": [
+    { "name": "Fortune", "sub": "From the grave", "icon": "icon.png",
+      "run": "sh fortune.sh", "terminal": true }
+  ],
+
+  "theme": { "accent": "#ff4d5e", "top": "#2b0a10", "middle": "#1b0609", "bottom": "#0d0204" },
+
+  "boot": true
+}
+```
+
+| field | |
+|---|---|
+| `name` | required, up to 40 characters |
+| `id` | optional; made from the name if missing. Installing a mod with the same id updates it |
+| `tiles[]` | `name` (18 chars), `sub` (small text), `icon` (a PNG in the mod, about 128×128), `run` (a shell command, run from the mod's folder as the user), `terminal: true` to run it in a full-screen terminal that waits for a key at the end |
+| `theme` | four `#rrggbb` colors: `accent` (highlights, wordmark), and the background gradient `top`, `middle`, `bottom` |
+| `boot` | `true` if the mod has `boot/art.txt` and `boot/art.col` (and optionally `boot/hand.txt`, `boot/hand.col`) |
+
+A mod needs at least one tile, a theme or a boot animation.
+
+## Boot animations
+
+The boot screen is a 60 × 36 grid of characters (12×20 pixels each, on the 720×720 screen).
+
+- `art.txt`: the scene, 36 lines of 60 characters. Rows 30–36 are the console under the scene.
+- `art.col`: the same grid, one color letter per character:
+
+| letter | color | | letter | color |
+|---|---|---|---|---|
+| `r` | blood red | | `t` | sky blue-grey |
+| `g` | matrix green | | `f` | fog |
+| `d` | iron grey | | `s` | stone |
+| `k` | pine green | | `z` | zombie flesh |
+| `n` | grave dirt | | space | not drawn |
+
+- `hand.txt` / `hand.col` (optional): animation frames of the hand rising, as 36-line blocks, one after another.
+
+The easiest start is copying Xombie's own scene from `/usr/share/xombie/boot/` and editing it.
+
+## Rules and safety
+
+- Mods are zips of at most 25 MB and 400 files, with no absolute paths or `..` in them.
+- Tiles run your commands as the desktop user (never as root). Only install mods from people you trust, and tell people what your tiles do.
+- Boot scenes are copied by the system into `/var/lib/xombie/boot`. Switching the mod off puts Xombie's own scene back.
+
+## Example
+
+`mods/blood-moon/` in this repository is a complete mod with all three kinds. Zip the folder to try it:
+
+```sh
+cd mods && zip -r blood-moon.zip blood-moon
+```
+
+## For developers
+
+`xombie-mod list | install FILE.zip | remove ID | import` is the command-line tool behind Settings and Link.
+Installed mods live in `~/.local/share/xombie/mods/<id>/`; the switched-on ones are listed in `~/.config/xombie/mods-on`.

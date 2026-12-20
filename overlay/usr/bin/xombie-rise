@@ -351,7 +351,7 @@ class Rise(Gtk.Window):
     CW, CH, COLS, ROWS, SCENE_ROWS = 12, 20, 60, 36, 29
 
     def load_scene(self):
-        base = "/usr/share/xombie/boot"
+        base = "/var/lib/xombie/boot" if os.path.exists("/var/lib/xombie/boot/art.txt") else "/usr/share/xombie/boot"
 
         def grid(lines):
             return [(l + " " * self.COLS)[:self.COLS] for l in (lines + [""] * self.ROWS)[:self.ROWS]]

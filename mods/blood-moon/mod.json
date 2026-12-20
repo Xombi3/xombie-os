@@ -1,0 +1,23 @@
+{
+  "id": "blood-moon",
+  "name": "Blood Moon",
+  "author": "Xombie OS",
+  "version": "1",
+  "description": "Example mod: a blood-red Hub theme, a red-sky boot animation and a fortune tile.",
+  "theme": {
+    "accent": "#ff4d5e",
+    "top": "#2b0a10",
+    "middle": "#1b0609",
+    "bottom": "#0d0204"
+  },
+  "boot": true,
+  "tiles": [
+    {
+      "name": "Fortune",
+      "sub": "From the grave",
+      "icon": "icon.png",
+      "run": "sh fortune.sh",
+      "terminal": true
+    }
+  ]
+}

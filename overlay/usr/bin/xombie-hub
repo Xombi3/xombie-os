@@ -10,6 +10,7 @@ every page scrolls to keep the selected item on screen at any text size.
 import glob
 import json
 import os, re
+import shlex
 import signal
 import shutil
 import subprocess
@@ -35,10 +36,36 @@ SIZES = [("1", "Small"), ("1.25", "Normal"), ("1.5", "Large"), ("2", "Huge")]
 COLS = 3
 HINT = "WASD move  ·  Call/Enter open  ·  Back = back"
 ACCENTS = {"teal": "#9eff59", "moonlight": "#8fd3ff", "dusk": "#ff9d5c"}
+BACKGROUND = {"top": "#0a2a2b", "middle": "#061b1c", "bottom": "#03100f"}
+MODS_DIR = os.path.expanduser("~/.local/share/xombie/mods")
+MODS_ON = os.path.expanduser("~/.config/xombie/mods-on")
+
+
+def mods_installed():
+    try:
+        return json.loads(subprocess.run(["/usr/bin/xombie-mod", "list"], capture_output=True, text=True,
+                                         timeout=15).stdout or "{}").get("mods", [])
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+
+
+def mods_on():
+    return [l.strip() for l in read(MODS_ON, "").splitlines() if l.strip()]
+
+
+def css_colors(theme):
+    """Hub colors: the built-in theme's accent, or the active theme mod's colors."""
+    colors = dict(BACKGROUND, accent=ACCENTS.get(theme, ACCENTS["teal"]))
+    if not mods_on():
+        return colors                            # no mods: don't spend time looking for them
+    for m in mods_installed():
+        if m["id"] in mods_on() and m.get("theme"):
+            colors.update(m["theme"])            # the last switched-on theme mod wins
+    return colors
 
 CSS_TEMPLATE = """
 @define-color accent %(accent)s;
-window { background: radial-gradient(circle at 50%% 0%%, #0a2a2b 0%%, #061b1c 70%%, #03100f 100%%); }
+window { background: radial-gradient(circle at 50%% 0%%, %(top)s 0%%, %(middle)s 70%%, %(bottom)s 100%%); }
 .wordmark { font-family: Creepster; font-size: 24px; color: @accent; text-shadow: 0 0 10px alpha(@accent,0.6); }
 .clock { font-family: Metamorphous; font-size: 17px; color: #eaf7f2; }
 .statusline { font-size: 10px; color: #86b6ac; }
@@ -506,6 +533,7 @@ class Hub(Gtk.ApplicationWindow):
             ("Xombie Link", "Phone & PC", "link", lambda: self.show_opts("link")),
             ("IR Remote", "USB blaster", "remote", lambda: self.show_opts("ir")),
             ("BLE Scanner", "Nearby gadgets", "radar", lambda: self.show_opts("ble")),
+            ("Mods", "Tiles & themes", "mods", lambda: self.show_opts("mods")),
             ("Date & time", "Time zone", "clock", lambda: self.show_opts("time")),
             ("Storage", "Space", "storage", lambda: self.show_opts("storage")),
             ("About", "This device", "about", lambda: self.show_opts("about")),
@@ -556,18 +584,20 @@ class Hub(Gtk.ApplicationWindow):
         ]
         pinned = [(name, "Store app", app_icon(b) or "graveyard", lambda e=(name, b): self.run_app(e))
                   for name, b in self.pins]
+        pinned += self.mod_tiles()
         rest = [            ("Wi-Fi", "Networks", "wifi", lambda: self.show_wifi()),
             ("Settings", "Everything", "settings", lambda: self.goto("settings")),
             ("Power", "Shut down", "updates", lambda: self.goto("power")),
         ]
         return base + pinned + rest
 
-    def refresh_pins(self):
-        """Rebuild the home page when Store apps were installed, removed, pinned or unpinned."""
+    def refresh_pins(self, force=False):
+        """Rebuild the home page when Store apps were installed, removed, pinned or unpinned
+        (force: mods were switched on or off)."""
         pins = sync_pins()
-        if pins == self.pins:
+        if pins == self.pins and not force:
             return
-        added = [n for n, b in pins if (n, b) not in self.pins]
+        added = [] if force else [n for n, b in pins if (n, b) not in self.pins]
         self.pins = pins
         showing_home = self.stack.get_visible_child_name() == "home"
         old = self.stack.get_child_by_name("home")
@@ -786,12 +816,12 @@ class Hub(Gtk.ApplicationWindow):
     OPT_TITLES = {"setup": "Welcome to Xombie OS", "bluetooth": "Bluetooth", "btscan": "Bluetooth: nearby devices", "sound": "Sound",
                   "display": "Display", "time": "Date & time", "zones": "Time zone",
                   "storage": "Storage", "about": "About Xombie", "advanced": "Advanced",
-                  "link": "Xombie Link", "news": "What's new", "ir": "IR Remote", "irdev": "IR Remote", "ble": "BLE Scanner"}
+                  "link": "Xombie Link", "news": "What's new", "ir": "IR Remote", "irdev": "IR Remote", "ble": "BLE Scanner", "mods": "Xombie Mods"}
 
     def show_opts(self, page):
         self.opt_page = page
         title = self.OPT_TITLES.get(page, "Settings")
-        if page in ("bluetooth", "btscan", "storage", "about", "ir", "irdev", "ble"):
+        if page in ("bluetooth", "btscan", "storage", "about", "ir", "irdev", "ble", "mods"):
             # these read the system (slow commands): fill them in off the UI thread
             self.set_rows("opts", [])
             self.lists["opts"][1].set_text("Reading...")
@@ -1017,6 +1047,86 @@ class Hub(Gtk.ApplicationWindow):
         self.ble_last = (dev["address"], now)
         self.ir_big(text + ".  Enter again to pair.", "#e9e4f5")
         return "navigated"
+
+    # ------------------------------------------------------------------ Xombie Mods
+    def mod_tiles(self):
+        tiles = []
+        on = mods_on()
+        if not on:
+            return tiles
+        for m in getattr(self, "mods_cache", None) or mods_installed():
+            if m["id"] not in on:
+                continue
+            for t in m["tiles"]:
+                icon = os.path.join(m["path"], t["icon"]) if t["icon"] else "graveyard"
+                cmd = f"cd {shlex.quote(m['path'])} && {t['run']}"
+                if t["terminal"]:
+                    act = (lambda c=cmd, n=t["name"]: self.flash(f"Opening {n}..." if terminal(c, n) else f"Could not open {n}"))
+                else:
+                    act = (lambda c=cmd, n=t["name"]: self.launch_cmd(["sh", "-c", c], n))
+                tiles.append((t["name"], t["sub"] or m["name"], icon, act))
+        return tiles
+
+    def opts_mods(self):
+        found = [f for f in (os.listdir("/boot/firmware/xombie-mods") if os.path.isdir("/boot/firmware/xombie-mods") else [])
+                 if f.lower().endswith((".zip", ".xmod"))]
+        mods = mods_installed()
+        self.mods_cache = mods
+        on = mods_on()
+        rows = []
+        if found:
+            rows.append(("Import from the boot drive", f"{len(found)} file{'s' if len(found) != 1 else ''}",
+                         self.import_mods))
+        for m in mods:
+            kinds = ", ".join(k for k, v in (("tiles", m["tiles"]), ("theme", m["theme"]), ("boot", m["boot"])) if v)
+            rows.append((m["name"], ("on" if m["id"] in on else "off") + f"  ·  {kinds}",
+                         lambda m=m: self.toggle_mod(m)))
+        note = ("Mods add Hub tiles, color themes and boot animations. Install one by copying its .zip "
+                "into a folder called xombie-mods on the boot drive (from your PC), or from Xombie Link > Mods. "
+                "Mods with tiles run their own programs: only use mods from people you trust.")
+        if not mods and not found:
+            note = "No mods yet. " + note
+        return rows, note
+
+    def import_mods(self):
+        try:
+            r = json.loads(subprocess.run(["/usr/bin/xombie-mod", "import"], capture_output=True, text=True,
+                                          timeout=60).stdout or "{}")
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            return f"Import failed: {e}"
+        good = [i["name"] for i in r.get("imported", []) if i.get("ok")]
+        bad = [f"{i['file']}: {i.get('error')}" for i in r.get("imported", []) if not i.get("ok")]
+        log("mods imported", good, bad)
+        GLib.idle_add(lambda: self.show_opts("mods") and False)
+        if bad:
+            return "Couldn't import " + "; ".join(bad)[:120]
+        return f"Imported {', '.join(good)}. Switch them on below." if good else "Nothing to import"
+
+    def toggle_mod(self, m):
+        on = mods_on()
+        turning_on = m["id"] not in on
+        if turning_on:
+            on.append(m["id"])
+        else:
+            on.remove(m["id"])
+        os.makedirs(os.path.dirname(MODS_ON), exist_ok=True)
+        with open(MODS_ON, "w") as f:
+            f.write("".join(i + "\n" for i in on))
+        if m["boot"]:
+            if turning_on:
+                subprocess.call(HELPER + ["bootart", os.path.join(m["path"], "boot")])
+            else:
+                # another switched-on boot mod takes over, or back to Xombie's own animation
+                other = next((x for x in self.mods_cache if x["id"] in on and x["boot"]), None)
+                subprocess.call(HELPER + (["bootart", os.path.join(other["path"], "boot")] if other else ["bootart", "off"]))
+        if m["theme"]:
+            self.apply_accent(read(THEME_FILE, "teal"))
+        self.mods_cache = None
+        GLib.idle_add(lambda: self.refresh_pins(force=True) and False)   # the mod's tiles on/off the Hub
+        GLib.idle_add(lambda: self.show_opts("mods") and False)
+        log("mod", m["id"], "on" if turning_on else "off")
+        what = [w for w, v in (("tiles on the Hub", m["tiles"]), ("its colors", m["theme"]), ("its boot animation", m["boot"])) if v]
+        return f"{m['name']} on: {', '.join(what)}" if turning_on else f"{m['name']} off"
 
     def opts_news(self):
         items = whats_new()
@@ -1315,7 +1425,7 @@ class Hub(Gtk.ApplicationWindow):
 
     def apply_accent(self, theme):
         provider = Gtk.CssProvider()
-        provider.load_from_data((CSS_TEMPLATE % {"accent": ACCENTS.get(theme, ACCENTS["teal"])}).encode())
+        provider.load_from_data((CSS_TEMPLATE % css_colors(theme)).encode())
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider,
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
 
@@ -1580,8 +1690,7 @@ class HubApp(Gtk.Application):
     def do_startup(self):
         Gtk.Application.do_startup(self)
         provider = Gtk.CssProvider()
-        provider.load_from_data((CSS_TEMPLATE % {"accent": ACCENTS.get(read(THEME_FILE, "teal"),
-                                                                        ACCENTS["teal"])}).encode())
+        provider.load_from_data((CSS_TEMPLATE % css_colors(read(THEME_FILE, "teal"))).encode())
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider,
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
