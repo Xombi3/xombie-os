@@ -126,3 +126,90 @@
     .then(function (list) { list = slim(list); save(list); apply(list); })
     .catch(function () { if (cached && cached.list) apply(cached.list); });
 })();
+
+/* ---- Merch: live from the Fourthwall shop (Storefront API; this token is a public, read-only one) ---- */
+(function () {
+  var TOKEN = "ptkn_f1755532-29f8-41c3-8a70-3bc6983479b1";
+  var API = "https://storefront-api.fourthwall.com/v1";
+  var KEY = "xombie-merch-v1", FRESH = 10 * 60 * 1000;
+  var PS = "'Press Start 2P', monospace";
+
+  function el(tag, css, text) {
+    var e = document.createElement(tag);
+    if (css) e.style.cssText = css;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function render(data) {
+    if (!data || !data.products || !data.products.length || document.getElementById("merch")) return;
+    var shop = "https://" + data.domain;
+    var before = document.getElementById("download");
+    if (!before) return;
+
+    var sec = el("section", "max-width: 1200px; margin: 0 auto; padding: 0 32px 88px; display: flex; flex-direction: column; gap: 32px");
+    sec.id = "merch";
+    sec.appendChild(el("h2", "margin: 0; font-family: " + PS + "; font-size: clamp(20px, 3.4vw, 32px); line-height: 1.4; color: #8cff5a; text-shadow: 4px 4px 0 #5b2a86", "WEAR THE GRAVE"));
+    sec.appendChild(el("p", "margin: 0; font-size: 26px; color: #e9e4f5; max-width: 720px", "Official Xombie OS merch. Printed to order, shipped worldwide."));
+
+    var grid = el("div", "display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 32px");
+    data.products.forEach(function (p) {
+      var url = shop + "/products/" + p.slug;
+      var card = el("a", "display: flex; flex-direction: column; text-decoration: none; color: #e9e4f5; background: #150f22; border: 4px solid #e9e4f5; box-shadow: 8px 8px 0 #5b2a86");
+      card.href = url; card.target = "_blank"; card.rel = "noopener";
+      card.className = "xbtn";
+      var img = el("img", "display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; background: #0d0a14; border-bottom: 4px solid #e9e4f5");
+      img.loading = "lazy"; img.alt = p.name + " (back print)";
+      img.src = p.back || p.front; 
+      if (p.front && p.back) {
+        card.addEventListener("mouseenter", function () { img.src = p.front; });
+        card.addEventListener("mouseleave", function () { img.src = p.back; });
+      }
+      var body = el("div", "display: flex; flex-direction: column; gap: 14px; padding: 20px");
+      body.appendChild(el("div", "font-family: " + PS + "; font-size: 14px; line-height: 1.5; color: #8cff5a", p.name.toUpperCase()));
+      var row = el("div", "display: flex; align-items: center; justify-content: space-between; gap: 12px");
+      row.appendChild(el("span", "font-size: 30px; color: #e9e4f5", "$" + Number(p.price).toFixed(2)));
+      row.appendChild(el("span", "padding: 10px 14px; background: #8cff5a; color: #0d0a14; font-family: " + PS + "; font-size: 12px; border: 4px solid #0d0a14", "GET IT >"));
+      body.appendChild(row);
+      card.appendChild(img); card.appendChild(body);
+      grid.appendChild(card);
+    });
+    sec.appendChild(grid);
+
+    var all = el("a", "align-self: flex-start; display: inline-block; padding: 18px 26px; background: transparent; color: #e9e4f5; text-decoration: none; font-family: " + PS + "; font-size: 14px; border: 4px solid #e9e4f5; box-shadow: 6px 6px 0 #5b2a86", "\u25B6 VISIT THE MERCH SHOP");
+    all.href = shop; all.target = "_blank"; all.rel = "noopener"; all.className = "xbtn";
+    sec.appendChild(all);
+    before.parentNode.insertBefore(sec, before);
+
+    // a Merch link in the top menu, before Download
+    var nav = document.querySelector("header nav");
+    if (nav && !nav.querySelector('a[href="#merch"]')) {
+      var link = el("a", "text-decoration: none; color: #e9e4f5", "Merch");
+      link.href = "#merch";
+      var dl = nav.querySelector('a[href="#download"]');
+      nav.insertBefore(link, dl || null);
+    }
+  }
+
+  function slim(shop, list) {
+    return { domain: shop.publicDomain, products: (list || []).filter(function (p) { return p.state && p.state.type ? p.state.type === "AVAILABLE" : true; }).map(function (p) {
+      var prices = (p.variants || []).map(function (v) { return v.unitPrice && v.unitPrice.value; }).filter(Boolean);
+      var im = p.images || [];
+      return { name: p.name, slug: p.slug, price: prices.length ? Math.min.apply(null, prices) : 0,
+               front: im[0] && (im[0].transformedUrl || im[0].url), back: im[1] && (im[1].transformedUrl || im[1].url) };
+    }) };
+  }
+
+  var cached = null;
+  try { cached = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) {}
+  if (cached && cached.d && Date.now() - cached.t < FRESH) { render(cached.d); return; }
+  var q = "?storefront_token=" + TOKEN;
+  Promise.all([
+    fetch(API + "/shop" + q).then(function (r) { if (!r.ok) throw 0; return r.json(); }),
+    fetch(API + "/collections/all/products" + q).then(function (r) { if (!r.ok) throw 0; return r.json(); })
+  ]).then(function (res) {
+    var d = slim(res[0], res[1].results);
+    try { localStorage.setItem(KEY, JSON.stringify({ t: Date.now(), d: d })); } catch (e) {}
+    render(d);
+  }).catch(function () { if (cached && cached.d) render(cached.d); });
+})();
