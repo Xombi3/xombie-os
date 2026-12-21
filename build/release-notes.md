@@ -1,12 +1,15 @@
-## Xombie OS 2.6: Last Breath
+## Xombie OS 2.7: Double Tap
 
 **New**
-- **Low-battery safe shutdown.** A battery that runs flat cuts the power mid-write, which is how cards get corrupted. Now, at 5%, the Hub comes to the front with a 30 second countdown and Xombie shuts itself down cleanly. Plug in the charger during the countdown and it stays on.
-- **Low-battery warnings.** The Hub tells you at 15% and again at 10%, and the battery reading in the status bar turns red.
-- **Your call.** Settings > Advanced > Low-battery safe shutdown switches it off. Test low-battery shutdown, right below it, runs the real countdown on demand so you can see it work.
+- **Quick panel.** Tap key 1 (the Call key, left of the trackpad) twice, anywhere: volume, brightness, Wi-Fi and Bluetooth on one screen, on top of whatever is running. The app underneath keeps going. W/S picks a line, A/D turns it down or up, Enter switches it, Back closes.
+- **Volume and brightness from inside apps.** No more leaving a game to turn the sound down.
+- **Two more taps: the Hub.** With the panel open, tap key 1 twice again to go straight home.
+
+**Changed**
+- **Key 1 as OK waits a beat.** One tap is still OK/Enter, but it now takes about 0.4 seconds, because Xombie waits to see whether a second tap is coming. The Enter key on the keyboard is as fast as ever.
 
 **Install**
-- New card: flash `Xombie-OS-2.6-HackberryPi-Zero.img.xz` with Raspberry Pi Imager ("Use custom") or balenaEtcher. Login `xombie` / `xombie`.
+- New card: flash `Xombie-OS-2.7-HackberryPi-Zero.img.xz` with Raspberry Pi Imager ("Use custom") or balenaEtcher. Login `xombie` / `xombie`.
 - On 1.5 or newer: Hub > Settings > Rise.
 - On 1.3 or 1.4: Hub > Settings > Rise, twice.
 - On 1.2 or older: put `xombie-update-1.5.tar.gz` on the boot drive as `xombie-update.tar.gz`, boot, then use Rise.
