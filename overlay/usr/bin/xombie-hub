@@ -72,6 +72,7 @@ window { background: radial-gradient(circle at 50%% 0%%, %(top)s 0%%, %(middle)s
 .wordmark { font-family: Creepster; font-size: 24px; color: @accent; text-shadow: 0 0 10px alpha(@accent,0.6); }
 .clock { font-family: Metamorphous; font-size: 17px; color: #eaf7f2; }
 .statusline { font-size: 11px; color: #86b6ac; }
+.statusline.lowbat { color: #ff5a6e; font-weight: bold; }
 .pagetitle { font-family: Metamorphous; font-size: 13px; color: #8fd0c4; }
 .hintbar {
   font-size: 11px; font-weight: bold; color: #03201e;
@@ -235,6 +236,17 @@ def bluetooth_on():
     except OSError:
         pass
     return False
+
+
+def battery_state():
+    """(percent, charging) from the HackberryPi's fuel gauge, or None when there is no fresh reading."""
+    try:
+        parts = read("/run/xombie/battery", "").split()
+        if len(parts) >= 3 and time.time() - os.path.getmtime("/run/xombie/battery") < 300:
+            return int(parts[0]), parts[2] == "1"
+    except (OSError, ValueError):
+        pass
+    return None
 
 
 def battery_text():
@@ -1505,6 +1517,19 @@ class Hub(Gtk.ApplicationWindow):
             sh(["sudo", "-n", "systemctl", "enable", "--now", "ssh"], timeout=30)
             return "Remote login is on. Change the password first if you haven't!"
 
+        guard = read("/var/lib/xombie/battery-guard", "on").strip() != "off"
+
+        def toggle_guard():
+            subprocess.call(HELPER + ["battguard", "off" if guard else "on"])
+            return ("Low-battery shutdown is off: a flat battery can damage the card" if guard
+                    else "Low-battery shutdown is on")
+
+        def test_guard():
+            # the real thing on demand: 30 s warning, then a clean shutdown; the charger cancels it
+            subprocess.call(HELPER + ["battguard", "test"])
+            GLib.timeout_add(1500, lambda: (self.goto("home"), self.battery_watch()) and False)
+            return "Starting the test: shutdown in 30 s unless you plug in the charger"
+
         def toggle_classic():
             if classic:
                 os.remove(CLASSIC_FILE)
@@ -1518,6 +1543,8 @@ class Hub(Gtk.ApplicationWindow):
                 ("First-time setup", "run it again", lambda: self.show_opts("setup") or "navigated"),
                 ("Classic desktop", "on" if classic else "off", toggle_classic),
                 ("Remote login (SSH)", "on" if ssh_on else "off", toggle_ssh),
+                ("Low-battery safe shutdown", "on" if guard else "off", toggle_guard),
+                ("Test low-battery shutdown", "unplug the charger first", test_guard),
                 ("Reset Hub tile order", "moved tiles go back", self.reset_tiles),
                 ("Update everything else", "Debian system packages",
                  lambda: terminal("sudo dpkg --configure -a; sudo apt update && sudo apt full-upgrade", "System update")
@@ -1541,10 +1568,46 @@ class Hub(Gtk.ApplicationWindow):
         bat = battery_text()
         if bat:
             parts.append(bat)
+        self.battery_watch()
         self.status.set_text("   ·   ".join(parts))
         if not app_window_open():
             self.refresh_pins()
         return True
+
+    # --------------------------------------------------------- battery ---
+    def battery_watch(self):
+        """Low-battery warnings at 15% and 10%, and the countdown before the safe shutdown at 5%
+        (xombie-battery does the shutting down; the Hub only tells you about it)."""
+        st = battery_state()
+        if st is None:
+            return
+        pct, charging = st
+        flag = "/run/xombie/battery-shutdown"
+        if os.path.exists(flag):
+            left = max(0, int(float(read(flag, "0") or 0) - time.time()))
+            self.status.get_style_context().add_class("lowbat")
+            self.flash(f"BATTERY EMPTY: shutting down safely in {left} s. Plug in the charger to stay on.", 20)
+            if not getattr(self, "lowbat_fast", None):          # count down every 5 s while the warning is up
+                self.lowbat_fast = GLib.timeout_add_seconds(5, self.lowbat_tick)
+            return
+        ctx = self.status.get_style_context()
+        if charging or pct > 15:
+            ctx.remove_class("lowbat")
+            self.warned_at = None
+            return
+        ctx.add_class("lowbat")
+        step = 10 if pct <= 10 else 15
+        if getattr(self, "warned_at", None) != step:
+            self.warned_at = step
+            self.flash(f"Battery low ({pct}%). Plug in soon: at 5% Xombie shuts down safely by itself.", 15)
+
+    def lowbat_tick(self):
+        if os.path.exists("/run/xombie/battery-shutdown"):
+            self.battery_watch()
+            return True
+        self.lowbat_fast = None
+        self.flash("Charging: staying on.", 6)
+        return False
 
     # ---------------------------------------------------------- settings --
     def refresh_setting_tiles(self):
@@ -1902,6 +1965,8 @@ class HubApp(Gtk.Application):
             return
         self.win.deiconify()                                                  # it may be tucked into the taskbar
         self.win.goto(page if page in ("power", "settings") else "home")      # Menu held: Power page
+        if page == "lowbat":
+            self.win.battery_watch()                                          # the shutdown countdown
         if dock_desktop() != getattr(self.win, "as_window", False):
             self.win.refit()                                                  # Dock Mode on/off: window or full screen
         self.win.present()

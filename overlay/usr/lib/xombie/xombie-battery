@@ -3,11 +3,77 @@
 
 Writes /run/xombie/battery once a minute:  <percent> <volts> <charging 0|1>
 The Hub's status bar shows it. Finds the gauge on whichever I2C bus it sits (the panel's bus).
+
+Low-battery guard: a battery that runs flat cuts the power mid-write, which is how cards get
+corrupted. When the battery is nearly empty (5% or less, under 3.6 V, not charging) for three
+readings in a row, the Hub comes to the front with a 30 second warning, then the device shuts
+down cleanly. Plugging in the charger during the warning cancels it. Checks every 20 s once
+the battery is at 15% or less. Off switch: Settings > Advanced (file /var/lib/xombie/battery-guard = off).
+Log: /var/log/xombie-battery.log
 """
-import fcntl, glob, os, subprocess, time
+import fcntl, glob, os, subprocess, sys, time
 
 ADDR, I2C_SLAVE_FORCE = 0x36, 0x0706
 OUT = "/run/xombie/battery"
+GUARD = "/var/lib/xombie/battery-guard"
+FLAG = "/run/xombie/battery-shutdown"          # the Hub shows the countdown while this exists
+EMPTY_PCT, EMPTY_VOLTS, WARN_SECS = 5, 3.60, 30
+
+
+def log(msg):
+    try:
+        with open("/var/log/xombie-battery.log", "a") as f:
+            f.write(time.strftime("%F %T ") + msg + "\n")
+    except OSError:
+        pass
+
+
+def guard_on():
+    try:
+        return open(GUARD).read().strip() != "off"
+    except OSError:
+        return True
+
+
+def is_empty(pct, volts, charging):
+    return (not charging) and pct <= EMPTY_PCT and volts < EMPTY_VOLTS
+
+
+def tell_hub():
+    """Bring the Hub to the front on its Power page so the warning is seen even inside an app."""
+    try:
+        import pwd
+        user = pwd.getpwuid(1000).pw_name
+        run = "/run/user/1000"
+        with open(f"{run}/xombie-hub.cmd", "w") as f:
+            f.write("lowbat")
+        os.chown(f"{run}/xombie-hub.cmd", 1000, 1000)
+        subprocess.Popen(["runuser", "-u", user, "--", "env", f"XDG_RUNTIME_DIR={run}", "WAYLAND_DISPLAY=wayland-0",
+                          "/usr/bin/xombie-hub-poke"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception as e:                              # noqa: BLE001
+        log(f"could not tell the Hub: {e!r}")
+
+
+def safe_shutdown(read_now, test=False):
+    """30 s warning, cancelled by the charger; then a clean power-off (same path as Hub > Power)."""
+    with open(FLAG, "w") as f:
+        f.write(str(int(time.time()) + WARN_SECS) + "\n")
+    os.chmod(FLAG, 0o644)
+    tell_hub()
+    for _ in range(WARN_SECS // 5):
+        time.sleep(5)
+        try:
+            pct, volts, charging = read_now()
+        except OSError:
+            continue
+        if charging or (volts >= EMPTY_VOLTS + 0.15 and not test):
+            log(f"charger plugged in during the warning ({pct}% {volts:.2f} V): staying on")
+            os.remove(FLAG)
+            return False
+    log("test: shutting down cleanly" if test else "battery empty: shutting down cleanly")
+    subprocess.run(["sync"], check=False)
+    subprocess.run(["/usr/sbin/xombie-desktop", "power", "poweroff"], check=False)
+    return True
 
 
 def find_bus():
@@ -31,31 +97,63 @@ def reg(fd, r):
 
 def main():
     fd = None
+    low = 0
     while True:
         if fd is None:
             fd = find_bus()
             if fd is None:
                 time.sleep(300)                   # no gauge on this device: look again now and then
                 continue
-        try:
+
+        def read_now():
             soc = reg(fd, 0x04)
             vcell = reg(fd, 0x02)
             crate = reg(fd, 0x16)
             pct = min(100, round(soc[0] + soc[1] / 256))
             volts = ((vcell[0] << 8) | vcell[1]) * 78.125e-6
             rate = int.from_bytes(crate, "big", signed=True) * 0.208   # % per hour
-            charging = 1 if rate > 0.5 else 0
+            return pct, volts, 1 if rate > 0.5 else 0
+
+        pct = 100
+        try:
+            pct, volts, charging = read_now()
             os.makedirs(os.path.dirname(OUT), exist_ok=True)
             with open(OUT + ".tmp", "w") as f:
                 f.write(f"{pct} {volts:.2f} {charging}\n")
             os.replace(OUT + ".tmp", OUT)
+            low = low + 1 if is_empty(pct, volts, charging) else 0
+            if low == 1:
+                log(f"battery nearly empty: {pct}% {volts:.2f} V")
+            if low >= 3 and guard_on():
+                if safe_shutdown(read_now):
+                    time.sleep(600)               # shutting down: nothing more to do
+                low = 0
         except OSError:
             try:
                 os.close(fd)
             except OSError:
                 pass
             fd = None
-        time.sleep(60)
+        time.sleep(20 if pct <= 15 else 60)
 
 
-main()
+def test():
+    """Settings > Advanced > Test low-battery shutdown: the real warning and shutdown, on demand.
+    Unplug the charger first; plugging it in during the 30 s cancels, exactly like the real thing."""
+    fd = find_bus()
+
+    def read_now():
+        if fd is None:
+            return 0, 0.0, 0
+        crate = reg(fd, 0x16)
+        vcell = reg(fd, 0x02)
+        return (round(reg(fd, 0x04)[0]), ((vcell[0] << 8) | vcell[1]) * 78.125e-6,
+                1 if int.from_bytes(crate, "big", signed=True) * 0.208 > 0.5 else 0)
+    log("test of the low-battery shutdown started")
+    safe_shutdown(read_now, test=True)
+
+
+if "--test" in sys.argv:
+    test()
+else:
+    main()

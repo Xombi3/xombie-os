@@ -363,6 +363,15 @@ case "${1:-}" in
     freed=$(( after - before + ${boota:-0} - ${bootb:-0} )); [ "$freed" -lt 0 ] && freed=0
     echo "$freed"
     ;;
+  battguard)
+    # Settings > Advanced: low-battery safe shutdown on|off (read by xombie-battery)
+    #   battguard test   run the real 30 s warning + clean shutdown now (charger cancels it)
+    case "${2:-}" in
+        on|off) echo "$2" > /var/lib/xombie/battery-guard ;;
+        test) [ -e /run/xombie/battery-shutdown ] || setsid /usr/lib/xombie/xombie-battery --test >/dev/null 2>&1 & ;;
+        *) exit 2 ;;
+    esac
+    ;;
   scale)
     case "${2:-}" in 1|1.25|1.5|1.75|2) echo "$2" > /var/lib/xombie/scale ;; *) exit 2 ;; esac
     ;;
