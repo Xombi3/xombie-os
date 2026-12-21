@@ -35,6 +35,9 @@ THEMES = [("teal", "Teal Crypt"), ("moonlight", "Moonlight"), ("dusk", "Dusk")]
 SIZES = [("1", "Small"), ("1.25", "Normal"), ("1.5", "Large"), ("2", "Huge")]
 COLS = 3
 HINT = "WASD move  ·  Call/Enter open  ·  Back = back"
+HINT_HOME = "WASD move  ·  Call/Enter open  ·  M = move tile"
+HINT_MOVING = "MOVING: WASD to carry it  ·  Enter = drop  ·  Back = put it back"
+ORDER_FILE = os.path.expanduser("~/.config/xombie/tile-order")
 ACCENTS = {"teal": "#9eff59", "moonlight": "#8fd3ff", "dusk": "#ff9d5c"}
 BACKGROUND = {"top": "#0a2a2b", "middle": "#061b1c", "bottom": "#03100f"}
 MODS_DIR = os.path.expanduser("~/.local/share/xombie/mods")
@@ -88,6 +91,8 @@ button.tile {
   transition: background-color 120ms ease, border-color 120ms ease, box-shadow 140ms ease;
 }
 button.tile:hover { border-color: alpha(@accent, 0.7); }
+button.tile.carry, button.tile.carry:focus { border-style: dashed; border-width: 3px; border-color: #c79bff;
+    background-color: alpha(#5b2a86, 0.55); }
 button.tile:focus {
   background-color: alpha(#15807b, 0.95);
   border: 2px solid @accent;
@@ -516,7 +521,7 @@ class Hub(Gtk.ApplicationWindow):
         self.stack.set_transition_duration(120)
         outer.pack_start(self.stack, True, True, 0)
 
-        self.hint = label(HINT, "hintbar", xalign=0.5)
+        self.hint = label(HINT_HOME, "hintbar", xalign=0.5)
         hwrap = Gtk.Box(halign=Gtk.Align.CENTER)
         hwrap.pack_start(self.hint, False, False, 0)
         outer.pack_end(hwrap, False, False, 0)
@@ -589,16 +594,24 @@ class Hub(Gtk.ApplicationWindow):
             ("Settings", "Everything", "settings", lambda: self.goto("settings")),
             ("Power", "Shut down", "updates", lambda: self.goto("power")),
         ]
-        return base + pinned + rest
+        return self.ordered(base + pinned + rest)
 
-    def refresh_pins(self, force=False):
-        """Rebuild the home page when Store apps were installed, removed, pinned or unpinned
-        (force: mods were switched on or off)."""
-        pins = sync_pins()
-        if pins == self.pins and not force:
-            return
-        added = [] if force else [n for n, b in pins if (n, b) not in self.pins]
-        self.pins = pins
+    # ------------------------------------------------------ your own tile order
+    # M on a Hub tile picks it up; WASD carries it; Enter drops it. The order is a plain list of
+    # tile names in ~/.config/xombie/tile-order. Tiles that are not in the list yet (a newly
+    # pinned app, a new mod) go to the end.
+    def tile_order(self):
+        return [ln for ln in read(ORDER_FILE, "").split("\n") if ln.strip()]
+
+    def ordered(self, tiles):
+        order = self.tile_order()
+        if not order:
+            return tiles
+        pos = {n: i for i, n in enumerate(order)}
+        known = sorted((t for t in tiles if t[0] in pos), key=lambda t: pos[t[0]])
+        return known + [t for t in tiles if t[0] not in pos]
+
+    def rebuild_home(self, focus_name=None):
         showing_home = self.stack.get_visible_child_name() == "home"
         old = self.stack.get_child_by_name("home")
         page = self.grid_page("home", None, self.home_tiles())
@@ -608,8 +621,66 @@ class Hub(Gtk.ApplicationWindow):
             self.stack.set_visible_child(page)
         self.stack.remove(old)
         self.stack.child_set_property(page, "name", "home")
+        buttons = self.grids["home"]
+        target = next((b for b in buttons if b.name_label.get_text() == focus_name), buttons[0])
         if showing_home:
-            self.grids["home"][0].grab_focus()
+            target.grab_focus()
+        return target
+
+    def carry_start(self):
+        focus = self.get_focus()
+        if focus not in self.grids.get("home", []):
+            return
+        self.carry = focus.name_label.get_text()
+        self.carry_from = self.tile_order()
+        focus.get_style_context().add_class("carry")
+        self.hint.set_text(HINT_MOVING)
+
+    def carry_move(self, dx, dy):
+        names = [b.name_label.get_text() for b in self.grids["home"]]
+        i = names.index(self.carry)
+        col, row = i % COLS, i // COLS
+        col = max(0, min(COLS - 1, col + dx))
+        row = max(0, min((len(names) - 1) // COLS, row + dy))
+        j = min(row * COLS + col, len(names) - 1)
+        if j == i:
+            return
+        names.insert(j, names.pop(i))
+        self.save_order(names)
+        self.rebuild_home(self.carry).get_style_context().add_class("carry")
+
+    def save_order(self, names):
+        os.makedirs(os.path.dirname(ORDER_FILE), exist_ok=True)
+        if names:
+            with open(ORDER_FILE + ".new", "w") as f:
+                f.write("".join(n + "\n" for n in names))
+            os.replace(ORDER_FILE + ".new", ORDER_FILE)
+        elif os.path.exists(ORDER_FILE):
+            os.remove(ORDER_FILE)
+
+    def carry_end(self, keep=True):
+        name, self.carry = self.carry, None
+        if not keep:
+            self.save_order(self.carry_from)
+        self.rebuild_home(name)
+        self.hint.set_text(HINT_HOME)
+        self.flash(f"{name} moved" if keep else "Put back", 2)
+
+    def reset_tiles(self):
+        self.save_order([])
+        self.rebuild_home()
+        return "Hub tiles are back in their usual order"
+
+    def refresh_pins(self, force=False):
+        """Rebuild the home page when Store apps were installed, removed, pinned or unpinned
+        (force: mods were switched on or off)."""
+        pins = sync_pins()
+        if pins == self.pins and not force:
+            return
+        added = [] if force else [n for n, b in pins if (n, b) not in self.pins]
+        self.pins = pins
+        self.carry = None
+        self.rebuild_home()
         if added:
             self.flash(f"{added[0]} risen to the Hub" if len(added) == 1 else f"{len(added)} apps risen to the Hub")
 
@@ -718,6 +789,8 @@ class Hub(Gtk.ApplicationWindow):
 
     def goto(self, name):
         self.stack.set_visible_child_name(name)
+        if not self.flash_id:
+            self.hint.set_text(HINT_HOME if name == "home" else HINT)
         if name in self.grids:
             self.grids[name][0].grab_focus()
         elif name in self.lists:
@@ -733,7 +806,10 @@ class Hub(Gtk.ApplicationWindow):
 
     def unflash(self):
         self.flash_id = None
-        self.hint.set_text(HINT)
+        if getattr(self, "carry", None):
+            self.hint.set_text(HINT_MOVING)
+        else:
+            self.hint.set_text(HINT_HOME if self.stack.get_visible_child_name() == "home" else HINT)
         return False
 
     def launch_cmd(self, cmd, name):
@@ -1294,15 +1370,49 @@ class Hub(Gtk.ApplicationWindow):
         st = os.statvfs("/")
         total, free = st.f_blocks * st.f_frsize, st.f_bavail * st.f_frsize
         home = os.path.expanduser("~")
-        rows = [("Card", f"{gb(total - free)} used of {gb(total)}", None),
+        used = total - free
+        pct = round(100 * used / total) if total else 0
+        full = round(pct * 16 / 100)
+        try:
+            junk = int(subprocess.run(HELPER + ["cleanup", "dry"], capture_output=True, text=True,
+                                      timeout=60).stdout.strip().split()[-1])
+        except Exception:                                   # noqa: BLE001
+            junk = 0
+        bin_dir = os.path.join(home, ".graveyard")
+        bin_size = du(bin_dir)
+        bin_count = len(os.listdir(bin_dir)) if os.path.isdir(bin_dir) else 0
+
+        def clean():
+            try:
+                out = subprocess.run(HELPER + ["cleanup"], capture_output=True, text=True, timeout=180).stdout
+                freed = int(out.strip().split()[-1])
+            except Exception as e:                          # noqa: BLE001
+                log("cleanup failed", repr(e))
+                return "Clean-up didn't finish. Try again."
+            return f"Cleaned up: {gb(freed)} freed" if freed > 1e6 else "Already clean: nothing to remove"
+
+        def empty_bin():
+            # Enter twice: the first press only arms it, so a slip can't delete files for good
+            if time.time() - getattr(self, "bin_armed", 0) > 8:
+                self.bin_armed = time.time()
+                return f"Press Enter again to delete {bin_count} item{'s' if bin_count != 1 else ''} forever"
+            self.bin_armed = 0
+            shutil.rmtree(bin_dir, ignore_errors=True)
+            return f"Graveyard bin emptied: {gb(bin_size)} freed"
+
+        rows = [("Card", "█" * full + "░" * (16 - full) + f"  {pct}%", None),
+                ("Used", f"{gb(used)} of {gb(total)}", None),
                 ("Free space", gb(free), None),
-                ("Your files", gb(du(home)), None),
-                ("Download cache", gb(du("/var/cache/apt/archives")), None),
-                ("System logs", gb(du("/var/log/journal")), None),
-                ("Clean up", "cache + old logs", lambda: (
-                    sh(["sudo", "-n", "apt-get", "clean"], timeout=60),
-                    sh(["sudo", "-n", "journalctl", "--vacuum-size=30M"], timeout=60)) and "Cleaned up")]
-        return rows, ""
+                ("Your files", gb(max(0, du(home) - bin_size)), None),
+                ("Clean up", f"frees about {gb(junk)}" if junk > 1e6 else "nothing to clean", clean)]
+        if bin_count:
+            rows.append(("Empty the graveyard bin", f"{bin_count} deleted file{'s' if bin_count != 1 else ''}, {gb(bin_size)}",
+                         empty_bin))
+        note = ("Clean up removes download leftovers, old update files and old logs. "
+                "It never touches your files, apps or settings.")
+        if free < 300e6:
+            note = "The card is almost full! " + note
+        return rows, note
 
     # about (thread)
     def opts_about(self):
@@ -1373,6 +1483,7 @@ class Hub(Gtk.ApplicationWindow):
                 ("First-time setup", "run it again", lambda: self.show_opts("setup") or "navigated"),
                 ("Classic desktop", "on" if classic else "off", toggle_classic),
                 ("Remote login (SSH)", "on" if ssh_on else "off", toggle_ssh),
+                ("Reset Hub tile order", "moved tiles go back", self.reset_tiles),
                 ("Peek at the desktop", "", lambda: self.iconify() or "navigated")], \
             ("Classic desktop brings back the Raspberry Pi desktop and taskbar behind the Hub (uses more memory). "
              "Remote login lets other computers on your Wi-Fi log in with your password.")
@@ -1625,6 +1736,22 @@ class Hub(Gtk.ApplicationWindow):
         if app_window_open() or time.time() - self.last_launch.get("_any", 0) < 6:
             return True
         self.pointer(False)
+        if getattr(self, "carry", None):                    # carrying a tile: only move / drop / cancel
+            if self.stack.get_visible_child_name() != "home":
+                self.carry = None
+            else:
+                k = event.keyval
+                c = chr(Gdk.keyval_to_unicode(k) or 0).lower()
+                step = {"w": (0, -1), "s": (0, 1), "a": (-1, 0), "d": (1, 0)}.get(c) or {
+                    Gdk.KEY_Up: (0, -1), Gdk.KEY_Down: (0, 1), Gdk.KEY_Left: (-1, 0), Gdk.KEY_Right: (1, 0)}.get(k)
+                if step:
+                    self.carry_move(*step)
+                elif c in ("e", " ", "m") or k in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_Caps_Lock) \
+                        or event.hardware_keycode == 66:
+                    self.carry_end(True)
+                elif c == "q" or k in (Gdk.KEY_Escape, Gdk.KEY_BackSpace):
+                    self.carry_end(False)
+                return True
         if event.hardware_keycode == 66 or event.keyval == Gdk.KEY_Caps_Lock:   # Call key = open
             focus = self.get_focus()
             if isinstance(focus, Gtk.Entry):
@@ -1661,6 +1788,9 @@ class Hub(Gtk.ApplicationWindow):
         if ch == "q" or key in (Gdk.KEY_Escape, Gdk.KEY_BackSpace):
             if page != "home":
                 self.back()
+            return True
+        if ch == "m" and page == "home":
+            self.carry_start()
             return True
         if ch == "p" and page == "mine" and focus is not None and hasattr(focus, "data"):
             name, base = focus.data

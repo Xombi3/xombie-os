@@ -333,8 +333,38 @@ case "${1:-}" in
     done
     rm -rf "$dest"; mv "$dest.new" "$dest"
     ;;
+  cleanup)
+    # Settings > Storage > Clean up. Removes only things that are safe to lose:
+    #   downloaded package files, applied/failed update archives on the boot drive, rotated logs,
+    #   old journal, crash dumps, leftovers in /var/tmp older than a day.
+    # Never touches /home, installed apps, settings or the apt lists (the Store needs those).
+    #   cleanup dry  -> prints how many bytes would be freed      cleanup -> does it, prints bytes freed
+    junk() {
+        find /var/cache/apt/archives -maxdepth 2 -type f -name '*.deb' 2>/dev/null
+        find /boot/firmware -maxdepth 1 -type f \( -name 'xombie-update.tar.gz.applied' -o -name 'xombie-update.tar.gz.failed' \
+             -o -name 'xombie-update.tar.gz.part' \) 2>/dev/null
+        find /var/log -type f \( -name '*.gz' -o -name '*.[0-9]' -o -name '*.old' \) 2>/dev/null
+        find /var/crash /var/lib/systemd/coredump -type f 2>/dev/null
+        find /var/tmp -xdev -type f -mtime +1 2>/dev/null
+    }
+    size() { junk | tr '\n' '\0' | du -cb --files0-from=- 2>/dev/null | tail -1 | cut -f1; }
+    jsize() { du -sb /var/log/journal 2>/dev/null | cut -f1; }
+    keep=$((20 * 1024 * 1024))                       # the journal keeps its newest 20 MB
+    j=$(jsize); j=${j:-0}; s=$(size); s=${s:-0}
+    if [ "${2:-}" = dry ]; then
+        echo $(( s + (j > keep ? j - keep : 0) )); exit 0
+    fi
+    before=$(df -B1 --output=avail / | tail -1); bootb=$(df -B1 --output=avail /boot/firmware 2>/dev/null | tail -1)
+    junk | tr '\n' '\0' | xargs -0 -r rm -f --
+    apt-get clean >/dev/null 2>&1 || true
+    journalctl --rotate >/dev/null 2>&1; journalctl --vacuum-size=20M >/dev/null 2>&1 || true
+    sync
+    after=$(df -B1 --output=avail / | tail -1); boota=$(df -B1 --output=avail /boot/firmware 2>/dev/null | tail -1)
+    freed=$(( after - before + ${boota:-0} - ${bootb:-0} )); [ "$freed" -lt 0 ] && freed=0
+    echo "$freed"
+    ;;
   scale)
     case "${2:-}" in 1|1.25|1.5|1.75|2) echo "$2" > /var/lib/xombie/scale ;; *) exit 2 ;; esac
     ;;
-  *) echo "usage: xombie-desktop keys|install|remove|theme|scale ..." >&2; exit 2 ;;
+  *) echo "usage: xombie-desktop keys|install|remove|theme|scale|cleanup ..." >&2; exit 2 ;;
 esac
