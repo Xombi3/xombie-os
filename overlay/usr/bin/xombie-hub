@@ -115,6 +115,12 @@ progressbar.meter trough { min-height: 14px; min-width: 150px; border-radius: 7p
 progressbar.meter progress { min-height: 14px; border-radius: 7px; background-color: @accent; border: none; }
 progressbar.meter.full progress { background-color: #ff5a6e; }
 label.meterpct { font-size: 13px; font-weight: bold; color: #eafff8; }
+.quick row { padding: 14px 14px; margin: 3px 0; }
+.quick row label.name { font-size: 16px; }
+.quick label.meterpct { font-size: 15px; min-width: 64px; }
+.quick progressbar.meter trough, .quick progressbar.meter progress { min-height: 18px; border-radius: 9px; }
+.quick progressbar.meter trough { min-width: 190px; }
+.quicktitle { font-family: Metamorphous; font-size: 20px; color: @accent; }
 row { border-radius: 10px; padding: 8px 10px; margin: 1px 0; }
 row:selected { background-color: alpha(#15807b, 0.9); box-shadow: 0 0 12px alpha(@accent,0.5); }
 row label.name { font-size: 13px; font-weight: bold; color: #eafff8; }
@@ -579,7 +585,9 @@ class Hub(Gtk.ApplicationWindow):
         self.opt_page = None
         self.stack.add_named(self.build_wifipw(), "wifipw")
 
+        self.caps_down = self.caps_last = 0
         self.connect("key-press-event", self.on_key)
+        self.connect("key-release-event", self.on_key_release)
         self.connect("delete-event", self.on_close)
         self.add_events(Gdk.EventMask.POINTER_MOTION_MASK)
         self.pointer_hidden = False
@@ -1832,6 +1840,19 @@ class Hub(Gtk.ApplicationWindow):
         win.set_cursor(None if visible else Gdk.Cursor.new_for_display(self.get_display(),
                                                                          Gdk.CursorType.BLANK_CURSOR))
 
+    def on_key_release(self, _w, event):
+        if event.hardware_keycode == 66 or event.keyval == Gdk.KEY_Caps_Lock:
+            down, self.caps_down, self.caps_last = self.caps_down, 0, 0
+            if not down or time.time() - down >= 0.5 or app_window_open():
+                return True                                  # a hold, or the press was not ours
+            focus = self.get_focus()
+            if isinstance(focus, Gtk.Entry):
+                focus.emit("activate")
+            elif focus is not None:
+                focus.activate()
+            return True
+        return False
+
     def on_key(self, _w, event):
         # While an app is open on top, its keys must not also press Hub tiles underneath
         # (that used to open a second Store, and two Stores fought over the screen).
@@ -1854,12 +1875,14 @@ class Hub(Gtk.ApplicationWindow):
                 elif c == "q" or k in (Gdk.KEY_Escape, Gdk.KEY_BackSpace):
                     self.carry_end(False)
                 return True
-        if event.hardware_keycode == 66 or event.keyval == Gdk.KEY_Caps_Lock:   # Call key = open
-            focus = self.get_focus()
-            if isinstance(focus, Gtk.Entry):
-                focus.emit("activate")
-            elif focus is not None:
-                focus.activate()
+        if event.hardware_keycode == 66 or event.keyval == Gdk.KEY_Caps_Lock:
+            # Call key (key 1) = open, when it comes back up: holding it is the quick panel, and that
+            # must not also open the tile underneath. The keyboard repeats a held key as more presses,
+            # so only a press that follows a pause starts the clock.
+            now = time.time()
+            if now - self.caps_last > 0.8:
+                self.caps_down = now
+            self.caps_last = now
             return True
         if event.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK):
             return False
@@ -1912,12 +1935,226 @@ class Hub(Gtk.ApplicationWindow):
 log("python loaded")
 
 
+QUICK_FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "xombie-quick.open")
+
+
+class QuickPanel(Gtk.Window):
+    """Hold key 1 anywhere: volume, brightness, Wi-Fi and Bluetooth on one screen, on top of
+    whatever is running (the app underneath keeps going and gets no keys meanwhile: the key
+    bridge sees QUICK_FLAG and steps aside).
+
+        W / S  pick a line      A / D  turn it down / up      Enter or key 1  switch it
+        Back   close            hold key 1 again              back to the Hub
+    """
+    ROWS = ("volume", "brightness", "wifi", "bluetooth", "hub")
+
+    def __init__(self, app):
+        super().__init__(application=app, title="Xombie Quick")
+        self.app = app
+        self.vol, self.muted, self.wifi, self.bt = None, False, None, None
+        self.bl = backlight()
+        self.caps_down = self.caps_last = 0
+        self.vol_job = None
+        self.get_style_context().add_class("quick")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.set_border_width(22)
+        box.pack_start(label("Quick panel", "quicktitle", xalign=0.5), False, False, 4)
+        self.lb = Gtk.ListBox()
+        self.lb.set_selection_mode(Gtk.SelectionMode.BROWSE)
+        self.widgets = {}
+        for key, title in zip(self.ROWS, ("Volume", "Brightness", "Wi-Fi", "Bluetooth", "Back to the Hub")):
+            row = Gtk.ListBoxRow()
+            row.key = key
+            h = Gtk.Box(spacing=10)
+            h.pack_start(label(title, "name"), True, True, 0)
+            val = label("", "meterpct", xalign=1.0)
+            h.pack_end(val, False, False, 0)
+            bar = None
+            if key in ("volume", "brightness"):
+                bar = Gtk.ProgressBar(valign=Gtk.Align.CENTER)
+                bar.get_style_context().add_class("meter")
+                h.pack_end(bar, False, False, 0)
+            row.add(h)
+            self.lb.add(row)
+            self.widgets[key] = (row, bar, val)
+        box.pack_start(self.lb, True, True, 0)
+        self.hint = label("W/S pick  ·  A/D down/up  ·  Enter switch  ·  Back = close  ·  hold key 1 = Hub",
+                          "hintbar", wrap=True, xalign=0.5)
+        box.pack_end(self.hint, False, False, 0)
+        self.add(box)
+        self.connect("key-press-event", self.on_quick_key)
+        self.connect("key-release-event", self.on_quick_release)
+        self.connect("destroy", self.on_destroy)
+        try:
+            open(QUICK_FLAG, "w").close()
+        except OSError:
+            pass
+        if dock_desktop():
+            self.set_default_size(620, 460)
+        else:
+            mon = Gdk.Display.get_default().get_monitor(0)
+            geo = mon.get_geometry() if mon else None
+            self.set_default_size(geo.width if geo else 480, geo.height if geo else 480)
+            self.fullscreen()
+        self.show_all()
+        self.lb.select_row(self.widgets["volume"][0])
+        self.paint()
+        threading.Thread(target=self.load, daemon=True).start()
+
+    # ----------------------------------------------------------- state
+    def load(self):
+        out = sh(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
+        m = re.search(r"([\d.]+)", out or "")
+        vol = int(round(float(m.group(1)) * 100)) if m else None
+        muted = "MUTED" in (out or "")
+        wifi = "enabled" in sh(["nmcli", "radio", "wifi"])
+        bt = bluetooth_on()
+
+        def done():
+            self.vol, self.muted, self.wifi, self.bt = vol, muted, wifi, bt
+            self.paint()
+            return False
+        GLib.idle_add(done)
+
+    def bright_pct(self):
+        if not self.bl or not self.bl[2]:
+            return None
+        return int(round(self.bl[1] * 100 / self.bl[2]))
+
+    def paint(self):
+        _r, bar, val = self.widgets["volume"]
+        if self.vol is None:
+            bar.set_fraction(0)
+            val.set_text("...")
+        else:
+            bar.set_fraction(0 if self.muted else min(1.0, self.vol / 100))
+            val.set_text("muted" if self.muted else f"{self.vol}%")
+        _r, bar, val = self.widgets["brightness"]
+        b = self.bright_pct()
+        bar.set_fraction((b or 0) / 100)
+        val.set_text("on the TV" if b is None or dock_desktop() else f"{b}%")
+        for key, state in (("wifi", self.wifi), ("bluetooth", self.bt)):
+            self.widgets[key][2].set_text("..." if state is None else ("on" if state else "off"))
+
+    def say(self, text):
+        self.hint.set_text(text)
+
+    # ----------------------------------------------------------- actions
+    def set_volume(self, vol):
+        self.vol, self.muted = max(0, min(100, vol)), False
+        self.paint()
+        if self.vol_job:                                # coalesce a burst of key repeats into one call
+            GLib.source_remove(self.vol_job)
+
+        def push(v=self.vol):
+            self.vol_job = None
+            threading.Thread(target=lambda: (sh(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0"]),
+                                             sh(["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@",
+                                                 f"{v / 100:.2f}"])), daemon=True).start()
+            return False
+        self.vol_job = GLib.timeout_add(120, push)
+
+    def set_bright(self, pct):
+        if not self.bl or dock_desktop():
+            self.say("Brightness is for the 4 inch screen; you are on the TV.")
+            return
+        path, _cur, mx = self.bl
+        v = max(1, min(mx, int(round(mx * max(5, min(100, pct)) / 100))))
+        self.bl = (path, v, mx)
+        self.paint()
+        threading.Thread(target=lambda: sudo_write(f"{path}/brightness", str(v)), daemon=True).start()
+
+    def adjust(self, key, direction):
+        if key == "volume":
+            if self.vol is None:
+                self.say("No speaker or headphones found.")
+            else:
+                self.set_volume(self.vol + 5 * direction)
+        elif key == "brightness":
+            self.set_bright((self.bright_pct() or 50) + 10 * direction)
+        elif key in ("wifi", "bluetooth"):
+            state = self.wifi if key == "wifi" else self.bt
+            if state is not None and state != (direction > 0):
+                self.switch(key)
+
+    def switch(self, key):
+        if key == "volume":
+            if self.vol is None:
+                return
+            self.muted = not self.muted
+            self.paint()
+            threading.Thread(target=lambda: sh(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "1" if self.muted else "0"]),
+                             daemon=True).start()
+        elif key == "brightness":
+            b = self.bright_pct() or 50
+            self.set_bright(100 if b < 60 else 30)       # Enter: jump between bright and dim
+        elif key == "wifi" and self.wifi is not None:
+            self.wifi = not self.wifi
+            self.paint()
+            threading.Thread(target=lambda: sh(["nmcli", "radio", "wifi", "on" if self.wifi else "off"], timeout=20),
+                             daemon=True).start()
+        elif key == "bluetooth" and self.bt is not None:
+            self.bt = not self.bt
+            self.paint()
+            threading.Thread(target=self.app.win.bt_toggle, daemon=True).start()
+        elif key == "hub":
+            self.app.quick_home()
+
+    # ----------------------------------------------------------- keys
+    def current(self):
+        row = self.lb.get_selected_row()
+        return row.key if row else "volume"
+
+    def step(self, d):
+        i = max(0, min(len(self.ROWS) - 1, self.ROWS.index(self.current()) + d))
+        self.lb.select_row(self.widgets[self.ROWS[i]][0])
+
+    def on_quick_key(self, _w, event):
+        k = event.keyval
+        if event.hardware_keycode == 66 or k == Gdk.KEY_Caps_Lock:        # key 1: a tap switches, on release
+            now = time.time()
+            if now - self.caps_last > 0.8:
+                self.caps_down = now
+            self.caps_last = now
+            return True
+        c = chr(Gdk.keyval_to_unicode(k) or 0).lower()
+        if c == "w" or k == Gdk.KEY_Up:
+            self.step(-1)
+        elif c == "s" or k == Gdk.KEY_Down:
+            self.step(1)
+        elif c == "a" or k == Gdk.KEY_Left:
+            self.adjust(self.current(), -1)
+        elif c == "d" or k == Gdk.KEY_Right:
+            self.adjust(self.current(), 1)
+        elif c in ("e", " ") or k in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            self.switch(self.current())
+        elif c == "q" or k in (Gdk.KEY_Escape, Gdk.KEY_BackSpace):
+            self.destroy()
+        return True
+
+    def on_quick_release(self, _w, event):
+        if event.hardware_keycode == 66 or event.keyval == Gdk.KEY_Caps_Lock:
+            down, self.caps_down, self.caps_last = self.caps_down, 0, 0
+            if down and time.time() - down < 0.5:
+                self.switch(self.current())
+        return True
+
+    def on_destroy(self, *_):
+        try:
+            os.remove(QUICK_FLAG)
+        except OSError:
+            pass
+        if self.app.quick is self:
+            self.app.quick = None
+
+
 class HubApp(Gtk.Application):
     """Single instance: launching the Hub again brings it to the front."""
 
     def __init__(self):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE)
         self.win = None
+        self.quick = None
 
     def do_startup(self):
         Gtk.Application.do_startup(self)
@@ -1945,6 +2182,10 @@ class HubApp(Gtk.Application):
                 pass
         if not self.win:
             log("hub starting")
+            try:
+                os.remove(QUICK_FLAG)                       # a leftover would keep keys away from apps
+            except OSError:
+                pass
             self.win = Hub(self)
             self.win.show_all()
             self.win.goto("home")
@@ -1957,6 +2198,13 @@ class HubApp(Gtk.Application):
                 link_start()
             GLib.idle_add(self.mark_ready)
             return
+        if page == "quick" and not self.quick:
+            # key 1 held: the quick panel, on top of whatever is running (nothing gets closed)
+            log("quick panel")
+            self.quick = QuickPanel(self)
+            return
+        if self.quick:                                                        # held again, or any trip home: close it
+            self.quick.destroy()
         subprocess.call(["pkill", "-TERM", "-f", "/usr/bin/xombie-run"])   # home closes Cardputer app windows
         if page == "dock":
             # Dock Mode just started: become a normal window and get out of the way (taskbar has it)
@@ -1974,6 +2222,10 @@ class HubApp(Gtk.Application):
         # (like the desktop) kept the focus do we re-map the window - that re-map is what used to
         # flash the desktop for a split second, so it is now the rare last resort.
         GLib.timeout_add(700, self.ensure_front)
+
+    def quick_home(self):
+        """Quick panel > Back to the Hub."""
+        self.do_activate()
 
     def ensure_front(self):
         if self.win and not self.win.is_active() and not app_window_open():

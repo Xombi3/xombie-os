@@ -23,7 +23,7 @@ import threading
 import time
 
 F13, F14, F15 = 183, 184, 185
-KEY_CAPS = 58          # key 1 (Call) sends Caps Lock; its tap stays OK/Enter
+KEY_CAPS = 58          # key 1 (Call) sends Caps Lock; its tap stays OK/Enter, its hold is the quick panel
 KEY_ESC, KEY_LEFTALT, KEY_Q = 1, 56, 16
 HOLD, DOUBLE = 0.6, 0.35
 EV_KEY, EV_SYN = 1, 0
@@ -184,10 +184,12 @@ ACTIONS = {
     F13: {"tap": home, "hold": lambda: hub("power"), "double": screenshot},
     F14: {"tap": lambda: press(KEY_ESC), "hold": close_app},
     F15: {"tap": lambda: set_screen(screen_off), "hold": toggle_tv},
-    KEY_CAPS: {"hold": home},          # hold key 1 for a second: back to the Hub from anywhere
+    # hold key 1: the quick panel (volume, brightness, Wi-Fi, Bluetooth); hold it again: the Hub.
+    # Inside an app the key bridge (xombie-keys) owns the keyboard and does this itself.
+    KEY_CAPS: {"hold": lambda: hub("quick")},
 }
 NAMES = {F13: "key 2", F14: "key 3", F15: "key 4", KEY_CAPS: "key 1"}
-HOLD_FOR = {KEY_CAPS: 1.0}
+HOLD_FOR = {KEY_CAPS: 0.6}
 
 
 def run(code, kind):

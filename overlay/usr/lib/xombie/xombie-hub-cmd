@@ -1,0 +1,9 @@
+#!/bin/sh
+# Root side: send the running Hub a command (quick, power, lowbat, ...) and bring it up.
+#   xombie-hub-cmd quick     open the quick panel (or, if it is open, go home)
+# Used by the key bridge (xombie-keys) when key 1 is held inside an app.
+run=/run/user/1000
+user=$(id -nu 1000 2>/dev/null) || exit 1
+[ -d "$run" ] || exit 1
+[ -n "${1:-}" ] && { printf '%s' "$1" > "$run/xombie-hub.cmd"; chown 1000:1000 "$run/xombie-hub.cmd"; }
+exec runuser -u "$user" -- env XDG_RUNTIME_DIR="$run" WAYLAND_DISPLAY=wayland-0 /usr/bin/xombie-hub-poke

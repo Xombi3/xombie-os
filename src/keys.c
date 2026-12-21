@@ -76,6 +76,37 @@ static void go_home(const char *why)
 }
 static long long back_taps[6];
 
+/* Key 1 (the Call key, sends Caps Lock): a tap is OK/Enter, sent when the key comes back up;
+ * held for 0.6 s it opens the Hub's quick panel (volume, brightness, Wi-Fi, Bluetooth) over the app.
+ * While that panel is open the Hub keeps QUICK_FLAG in place: the bridge lets go of the real
+ * keyboard and passes nothing on, so the panel gets the keys and the app underneath gets none. */
+#define QUICK_FLAG "/run/user/1000/xombie-quick.open"
+#define CAPS_HOLD_MS 600
+static long long caps_down_ms;
+static int caps_fired, paused;
+static long long now_ms(void);
+static void quick_panel(void)
+{
+    klog("key 1 held: quick panel");
+#ifdef UNIT_TEST
+    printf("QUICK PANEL\n");
+#else
+    pid_t p = fork();
+    if (p == 0) {
+        setsid();
+        execl("/usr/lib/xombie/xombie-hub-cmd", "xombie-hub-cmd", "quick", (char *)NULL);
+        _exit(127);
+    }
+#endif
+}
+static void caps_tick(void)
+{
+    if (caps_down_ms && !caps_fired && now_ms() - caps_down_ms >= CAPS_HOLD_MS) {
+        caps_fired = 1;
+        quick_panel();
+    }
+}
+
 #ifdef UNIT_TEST
 static void emit(int type, int code, int val) { if (type == EV_KEY) printf("key %d=%d\n", code, val); }
 #else
@@ -149,7 +180,7 @@ static void scan(void)
             close(fd);
             continue;
         }
-        if (grab) ioctl(fd, EVIOCGRAB, 1);   /* the desktop sees only "Xombie Keys" while an app runs */
+        if (grab && !paused) ioctl(fd, EVIOCGRAB, 1);   /* the desktop sees only "Xombie Keys" while an app runs */
         devs[ndev].fd = fd; devs[ndev].rx = devs[ndev].ry = 0;
         strncpy(devs[ndev].path, path, sizeof(devs[ndev].path) - 1);
         ndev++;
@@ -211,7 +242,14 @@ static void handle(struct src *s, struct input_event *ev)
             else if (code == KEY_S) code = KEY_DOWN;
             else if (code == KEY_D) code = KEY_RIGHT;
         }
-        if (code == KEY_CAPSLOCK) code = KEY_ENTER;   /* Call key (sends Caps Lock on the HackberryPi) = OK */
+        if (code == KEY_CAPSLOCK) {                  /* Call key: tap = OK (on release), hold = quick panel */
+            if (ev->value == 1) { caps_down_ms = now_ms(); caps_fired = 0; }
+            else if (ev->value == 0) {
+                if (caps_down_ms && !caps_fired) tap(KEY_ENTER);
+                caps_down_ms = 0;
+            }
+            return;
+        }
         emit(EV_KEY, code, ev->value);
         syn();
     } else if (ev->type == EV_REL) {
@@ -242,6 +280,7 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--owner") == 0 && i + 1 < argc) owner = (pid_t)atoi(argv[++i]);
     }
     signal(SIGTERM, on_sig); signal(SIGINT, on_sig);
+    signal(SIGCHLD, SIG_IGN);                        /* the quick-panel helper: no zombies */
     const char *t = getenv("XOMBIE_TRACKPAD_STEP");
     if (t && atoi(t) > 0) thresh = atoi(t);
     for (int i = 0; i < 50 && ufd < 0; i++) { ufd = setup_uinput(); if (ufd < 0) usleep(200000); }
@@ -254,9 +293,17 @@ int main(int argc, char **argv)
             scan(); last_scan = time(NULL);
             if (owner > 0 && kill(owner, 0) != 0 && errno == ESRCH) break;   /* app window is gone: let go */
         }
+        int want = access(QUICK_FLAG, F_OK) == 0;    /* quick panel open: hand the keyboard to the desktop */
+        if (want != paused) {
+            paused = want;
+            caps_down_ms = 0;
+            if (grab) for (int i = 0; i < ndev; i++) ioctl(devs[i].fd, EVIOCGRAB, paused ? 0 : 1);
+            klog(paused ? "quick panel open: keys go to the panel" : "quick panel closed: keys go to the app");
+        }
+        caps_tick();
         struct pollfd p[MAXDEV];
         for (int i = 0; i < ndev; i++) { p[i].fd = devs[i].fd; p[i].events = POLLIN; p[i].revents = 0; }
-        int r = poll(p, ndev, 500);
+        int r = poll(p, ndev, 100);
         if (r <= 0) continue;
         for (int i = ndev - 1; i >= 0; i--) {
             if (p[i].revents & (POLLERR | POLLHUP | POLLNVAL)) { drop(i); continue; }
@@ -264,6 +311,7 @@ int main(int argc, char **argv)
             struct input_event ev[64];
             ssize_t n = read(devs[i].fd, ev, sizeof(ev));
             if (n < 0 && errno != EAGAIN) { drop(i); continue; }
+            if (paused) continue;                    /* read and dropped: the app must not see these */
             for (int k = 0; k < n / (ssize_t)sizeof(ev[0]); k++) handle(&devs[i], &ev[k]);
         }
     }
