@@ -1,13 +1,24 @@
-## Xombie OS 2.4: Your Hub, Your Way
+## Xombie OS 2.5: Sharpened
 
-**New**
-- **Move your tiles.** On the Hub, highlight a tile and press **M** to pick it up, carry it with W/A/S/D, and press Enter to drop it. Back puts it back. Your order is saved. Settings > Advanced > Reset Hub tile order undoes it all.
-- **Storage meter.** Settings > Storage now shows how full the card is with a fill bar, plus used and free space.
-- **One-press clean-up.** Clean up tells you how much it will free before you press it, then removes download leftovers, old update files and old logs. It never touches your files, apps or settings.
-- **Empty the graveyard bin.** Files deleted through Xombie Link can now be removed for good from Settings > Storage (press Enter twice to confirm).
+No new features this time: everything you already have, faster, cleaner and more reliable.
+
+**Faster**
+- **Back to the Hub quicker.** The home key and leaving an app now wake the Hub directly, saving a second or two every time.
+- **Instant tile moving.** Carrying a tile only shifts the tiles in between.
+- **Quicker Dock Mode.** Shorter waits when the TV cable goes in or out.
+
+**Cleaner**
+- **Settings in a sensible order.** Wi-Fi, Bluetooth, Sound and Display come first. Rise is the one update tile; the Debian system update moved to Advanced > Update everything else.
+- **A real storage bar.** Settings > Storage shows a fill bar that turns red when the card is nearly full.
+- **Bigger small text.** The smallest text across the Hub is a step larger.
+
+**More reliable**
+- **Bluetooth pairing.** Shows each step (looking, pairing, connecting), tries a second time by itself, and reconnects an already-paired device in about 10 seconds.
+- **Xombie Link.** After a Wi-Fi drop it reconnects by itself instead of showing an error.
+- **Website.** Updates to xombie-os.pages.dev now reach returning visitors without a hard refresh.
 
 **Install**
-- New card: flash `Xombie-OS-2.4-HackberryPi-Zero.img.xz` with Raspberry Pi Imager ("Use custom") or balenaEtcher. Login `xombie` / `xombie`.
+- New card: flash `Xombie-OS-2.5-HackberryPi-Zero.img.xz` with Raspberry Pi Imager ("Use custom") or balenaEtcher. Login `xombie` / `xombie`.
 - On 1.5 or newer: Hub > Settings > Rise.
 - On 1.3 or 1.4: Hub > Settings > Rise, twice.
 - On 1.2 or older: put `xombie-update-1.5.tar.gz` on the boot drive as `xombie-update.tar.gz`, boot, then use Rise.
