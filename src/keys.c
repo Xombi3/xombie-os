@@ -76,13 +76,16 @@ static void go_home(const char *why)
 }
 static long long back_taps[6];
 
-/* Key 1 (the Call key, sends Caps Lock): a tap is OK/Enter, sent when the key comes back up;
- * held for 0.6 s it opens the Hub's quick panel (volume, brightness, Wi-Fi, Bluetooth) over the app.
+/* Key 1 (the Call key, sends Caps Lock): one tap is OK/Enter, sent once no second tap follows
+ * (DOUBLE_MS); two quick taps open the Hub's quick panel (volume, brightness, Wi-Fi, Bluetooth)
+ * over the app. The HackberryPi keyboard sends this key as a short pulse however long it is
+ * pressed, so a hold cannot be told from a tap; if a keyboard does report a hold, that opens the panel too.
  * While that panel is open the Hub keeps QUICK_FLAG in place: the bridge lets go of the real
  * keyboard and passes nothing on, so the panel gets the keys and the app underneath gets none. */
 #define QUICK_FLAG "/run/user/1000/xombie-quick.open"
 #define CAPS_HOLD_MS 600
-static long long caps_down_ms;
+#define DOUBLE_MS 400
+static long long caps_down_ms, caps_tap_ms;          /* tap_ms: a first tap waiting for its verdict */
 static int caps_fired, paused;
 static long long now_ms(void);
 static void quick_panel(void)
@@ -99,11 +102,16 @@ static void quick_panel(void)
     }
 #endif
 }
+static void tap(int code);
 static void caps_tick(void)
 {
     if (caps_down_ms && !caps_fired && now_ms() - caps_down_ms >= CAPS_HOLD_MS) {
         caps_fired = 1;
         quick_panel();
+    }
+    if (caps_tap_ms && now_ms() - caps_tap_ms >= DOUBLE_MS) {    /* no second tap came: it was an OK */
+        caps_tap_ms = 0;
+        tap(KEY_ENTER);
     }
 }
 
@@ -243,9 +251,16 @@ static void handle(struct src *s, struct input_event *ev)
             else if (code == KEY_D) code = KEY_RIGHT;
         }
         if (code == KEY_CAPSLOCK) {                  /* Call key: tap = OK (on release), hold = quick panel */
-            if (ev->value == 1) { caps_down_ms = now_ms(); caps_fired = 0; }
-            else if (ev->value == 0) {
-                if (caps_down_ms && !caps_fired) tap(KEY_ENTER);
+            if (ev->value == 1) {
+                if (caps_tap_ms) {                   /* second tap in time: the quick panel */
+                    caps_tap_ms = 0; caps_down_ms = 0; caps_fired = 1;
+                    quick_panel();
+                } else { caps_down_ms = now_ms(); caps_fired = 0; }
+            } else if (ev->value == 0) {
+                if (caps_down_ms && !caps_fired) {
+                    klog("key 1 was down %lld ms", now_ms() - caps_down_ms);
+                    caps_tap_ms = now_ms();
+                }
                 caps_down_ms = 0;
             }
             return;
@@ -296,14 +311,15 @@ int main(int argc, char **argv)
         int want = access(QUICK_FLAG, F_OK) == 0;    /* quick panel open: hand the keyboard to the desktop */
         if (want != paused) {
             paused = want;
-            caps_down_ms = 0;
+            caps_down_ms = caps_tap_ms = 0;
             if (grab) for (int i = 0; i < ndev; i++) ioctl(devs[i].fd, EVIOCGRAB, paused ? 0 : 1);
             klog(paused ? "quick panel open: keys go to the panel" : "quick panel closed: keys go to the app");
         }
         caps_tick();
         struct pollfd p[MAXDEV];
         for (int i = 0; i < ndev; i++) { p[i].fd = devs[i].fd; p[i].events = POLLIN; p[i].revents = 0; }
-        int r = poll(p, ndev, 100);
+        int r = poll(p, ndev, caps_tap_ms ? 40 : 100);
+        if (r > 0) caps_tick();
         if (r <= 0) continue;
         for (int i = ndev - 1; i >= 0; i--) {
             if (p[i].revents & (POLLERR | POLLHUP | POLLNVAL)) { drop(i); continue; }

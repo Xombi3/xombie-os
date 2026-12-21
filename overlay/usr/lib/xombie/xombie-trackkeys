@@ -24,8 +24,8 @@ import time
 
 F13, F14, F15 = 183, 184, 185
 KEY_CAPS = 58          # key 1 (Call) sends Caps Lock; its tap stays OK/Enter, its hold is the quick panel
-KEY_ESC, KEY_LEFTALT, KEY_Q = 1, 56, 16
-HOLD, DOUBLE = 0.6, 0.35
+KEY_ESC, KEY_LEFTALT, KEY_Q, KEY_ENTER = 1, 56, 16, 28
+HOLD, DOUBLE = 0.6, 0.4
 EV_KEY, EV_SYN = 1, 0
 FMT = "llHHi"
 SIZE = struct.calcsize(FMT)
@@ -53,7 +53,7 @@ def make_uinput():
     try:
         fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
         fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
-        for k in (KEY_ESC, KEY_LEFTALT, KEY_Q):
+        for k in (KEY_ESC, KEY_LEFTALT, KEY_Q, KEY_ENTER):
             fcntl.ioctl(fd, UI_SET_KEYBIT, k)
         # struct uinput_user_dev: name[80], id(4 x u16), ff_effects_max, absmax/min/fuzz/flat[64] each
         dev = MY_NAME.encode().ljust(80, b"\0") + struct.pack("HHHHi", 3, 0x1, 0x1, 1, 0) + b"\0" * (4 * 64 * 4)
@@ -184,9 +184,12 @@ ACTIONS = {
     F13: {"tap": home, "hold": lambda: hub("power"), "double": screenshot},
     F14: {"tap": lambda: press(KEY_ESC), "hold": close_app},
     F15: {"tap": lambda: set_screen(screen_off), "hold": toggle_tv},
-    # hold key 1: the quick panel (volume, brightness, Wi-Fi, Bluetooth); hold it again: the Hub.
-    # Inside an app the key bridge (xombie-keys) owns the keyboard and does this itself.
-    KEY_CAPS: {"hold": lambda: hub("quick")},
+    # Key 1: one tap = OK (typed as Enter once we know no second tap is coming),
+    # two quick taps = the quick panel (volume, brightness, Wi-Fi, Bluetooth); two more = the Hub.
+    # The HackberryPi keyboard sends key 1 as a short pulse however long it is pressed, so a hold
+    # cannot be told from a tap; where a keyboard does report the hold, that opens the panel too.
+    # Inside an app the key bridge (xombie-keys) owns the keyboard and does all of this itself.
+    KEY_CAPS: {"tap": lambda: press(KEY_ENTER), "double": lambda: hub("quick"), "hold": lambda: hub("quick")},
 }
 NAMES = {F13: "key 2", F14: "key 3", F15: "key 4", KEY_CAPS: "key 1"}
 HOLD_FOR = {KEY_CAPS: 0.6}
@@ -222,7 +225,9 @@ def on_down(code):
 
 
 def on_up(code):
-    down_at.pop(code, None)
+    t0 = down_at.pop(code, None)
+    if code == KEY_CAPS and t0:
+        log(f"key 1 was down {int((time.monotonic() - t0) * 1000)} ms")
     if code in held:
         held.discard(code)
         return
@@ -254,6 +259,12 @@ def open_devices(devs):
 
 def main():
     make_uinput()
+    try:                                              # the Hub leaves key 1 to us while we are alive
+        os.makedirs("/run/xombie", exist_ok=True)
+        with open("/run/xombie/trackkeys.pid", "w") as f:
+            f.write(str(os.getpid()))
+    except OSError:
+        pass
     devs = {}
     open_devices(devs)
     log(f"watching {len(devs)} input devices")

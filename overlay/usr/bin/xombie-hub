@@ -244,6 +244,21 @@ def bluetooth_on():
     return False
 
 
+_key_service = [0.0, False]
+
+
+def key_service_alive():
+    """Is xombie-trackkeys running? (It turns key 1 into Enter / the quick panel.) Checked every 20 s."""
+    if time.time() - _key_service[0] > 20:
+        try:
+            pid = int(read("/run/xombie/trackkeys.pid", "0").strip() or 0)
+            _key_service[1] = pid > 0 and os.path.exists(f"/proc/{pid}")
+        except ValueError:
+            _key_service[1] = False
+        _key_service[0] = time.time()
+    return _key_service[1]
+
+
 def battery_state():
     """(percent, charging) from the HackberryPi's fuel gauge, or None when there is no fresh reading."""
     try:
@@ -585,9 +600,7 @@ class Hub(Gtk.ApplicationWindow):
         self.opt_page = None
         self.stack.add_named(self.build_wifipw(), "wifipw")
 
-        self.caps_down = self.caps_last = 0
         self.connect("key-press-event", self.on_key)
-        self.connect("key-release-event", self.on_key_release)
         self.connect("delete-event", self.on_close)
         self.add_events(Gdk.EventMask.POINTER_MOTION_MASK)
         self.pointer_hidden = False
@@ -1840,17 +1853,24 @@ class Hub(Gtk.ApplicationWindow):
         win.set_cursor(None if visible else Gdk.Cursor.new_for_display(self.get_display(),
                                                                          Gdk.CursorType.BLANK_CURSOR))
 
-    def on_key_release(self, _w, event):
-        if event.hardware_keycode == 66 or event.keyval == Gdk.KEY_Caps_Lock:
-            down, self.caps_down, self.caps_last = self.caps_down, 0, 0
-            if not down or time.time() - down >= 0.5 or app_window_open():
-                return True                                  # a hold, or the press was not ours
-            focus = self.get_focus()
-            if isinstance(focus, Gtk.Entry):
-                focus.emit("activate")
-            elif focus is not None:
-                focus.activate()
-            return True
+    def activate_focus_now(self):
+        focus = self.get_focus()
+        if isinstance(focus, Gtk.Entry):
+            focus.emit("activate")
+        elif focus is not None:
+            focus.activate()
+
+    def caps_answered(self):
+        if getattr(self, "caps_fb", None):
+            GLib.source_remove(self.caps_fb)
+            self.caps_fb = None
+
+    def caps_fallback(self):
+        self.caps_fb = None
+        log("key 1: the key service did not answer, handling it in the Hub from now on")
+        _key_service[0], _key_service[1] = time.time() + 86400, False
+        if not app_window_open():
+            self.activate_focus_now()
         return False
 
     def on_key(self, _w, event):
@@ -1876,14 +1896,20 @@ class Hub(Gtk.ApplicationWindow):
                     self.carry_end(False)
                 return True
         if event.hardware_keycode == 66 or event.keyval == Gdk.KEY_Caps_Lock:
-            # Call key (key 1) = open, when it comes back up: holding it is the quick panel, and that
-            # must not also open the tile underneath. The keyboard repeats a held key as more presses,
-            # so only a press that follows a pause starts the clock.
-            now = time.time()
-            if now - self.caps_last > 0.8:
-                self.caps_down = now
-            self.caps_last = now
+            # Call key (key 1) = open. The key service waits a moment to see whether a second tap
+            # follows (two taps = quick panel) and then types Enter for us, so there is nothing to
+            # do here - unless that service is not running, when the key opens things directly.
+            if key_service_alive():
+                # safety net: if no Enter (and no quick panel) follows, the service is not seeing
+                # this key - open things ourselves from now on, so key 1 can never go dead
+                if getattr(self, "caps_fb", None):
+                    GLib.source_remove(self.caps_fb)
+                self.caps_fb = GLib.timeout_add(900, self.caps_fallback)
+                return True
+            self.activate_focus_now()
             return True
+        if event.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            self.caps_answered()
         if event.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK):
             return False
         page = self.stack.get_visible_child_name()
@@ -1939,12 +1965,12 @@ QUICK_FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "xombie-q
 
 
 class QuickPanel(Gtk.Window):
-    """Hold key 1 anywhere: volume, brightness, Wi-Fi and Bluetooth on one screen, on top of
+    """Tap key 1 twice anywhere: volume, brightness, Wi-Fi and Bluetooth on one screen, on top of
     whatever is running (the app underneath keeps going and gets no keys meanwhile: the key
     bridge sees QUICK_FLAG and steps aside).
 
         W / S  pick a line      A / D  turn it down / up      Enter or key 1  switch it
-        Back   close            hold key 1 again              back to the Hub
+        Back   close            key 1 twice again             back to the Hub
     """
     ROWS = ("volume", "brightness", "wifi", "bluetooth", "hub")
 
@@ -1953,7 +1979,6 @@ class QuickPanel(Gtk.Window):
         self.app = app
         self.vol, self.muted, self.wifi, self.bt = None, False, None, None
         self.bl = backlight()
-        self.caps_down = self.caps_last = 0
         self.vol_job = None
         self.get_style_context().add_class("quick")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -1978,12 +2003,11 @@ class QuickPanel(Gtk.Window):
             self.lb.add(row)
             self.widgets[key] = (row, bar, val)
         box.pack_start(self.lb, True, True, 0)
-        self.hint = label("W/S pick  ·  A/D down/up  ·  Enter switch  ·  Back = close  ·  hold key 1 = Hub",
+        self.hint = label("W/S pick  ·  A/D down/up  ·  Enter switch  ·  Back = close  ·  key 1 twice = Hub",
                           "hintbar", wrap=True, xalign=0.5)
         box.pack_end(self.hint, False, False, 0)
         self.add(box)
         self.connect("key-press-event", self.on_quick_key)
-        self.connect("key-release-event", self.on_quick_release)
         self.connect("destroy", self.on_destroy)
         try:
             open(QUICK_FLAG, "w").close()
@@ -2111,11 +2135,9 @@ class QuickPanel(Gtk.Window):
 
     def on_quick_key(self, _w, event):
         k = event.keyval
-        if event.hardware_keycode == 66 or k == Gdk.KEY_Caps_Lock:        # key 1: a tap switches, on release
-            now = time.time()
-            if now - self.caps_last > 0.8:
-                self.caps_down = now
-            self.caps_last = now
+        if event.hardware_keycode == 66 or k == Gdk.KEY_Caps_Lock:        # key 1 arrives as Enter (see Hub.on_key)
+            if not key_service_alive():
+                self.switch(self.current())
             return True
         c = chr(Gdk.keyval_to_unicode(k) or 0).lower()
         if c == "w" or k == Gdk.KEY_Up:
@@ -2130,13 +2152,6 @@ class QuickPanel(Gtk.Window):
             self.switch(self.current())
         elif c == "q" or k in (Gdk.KEY_Escape, Gdk.KEY_BackSpace):
             self.destroy()
-        return True
-
-    def on_quick_release(self, _w, event):
-        if event.hardware_keycode == 66 or event.keyval == Gdk.KEY_Caps_Lock:
-            down, self.caps_down, self.caps_last = self.caps_down, 0, 0
-            if down and time.time() - down < 0.5:
-                self.switch(self.current())
         return True
 
     def on_destroy(self, *_):
@@ -2199,8 +2214,9 @@ class HubApp(Gtk.Application):
             GLib.idle_add(self.mark_ready)
             return
         if page == "quick" and not self.quick:
-            # key 1 held: the quick panel, on top of whatever is running (nothing gets closed)
+            # key 1 tapped twice: the quick panel, on top of whatever is running (nothing gets closed)
             log("quick panel")
+            self.win.caps_answered()
             self.quick = QuickPanel(self)
             return
         if self.quick:                                                        # held again, or any trip home: close it
