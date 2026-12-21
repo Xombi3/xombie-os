@@ -144,6 +144,15 @@
   function render(data) {
     if (!data || !data.products || !data.products.length || document.getElementById("merch")) return;
     var shop = "https://" + data.domain;
+    // Clothes lead: tee, hoodie, then hats, then everything else (stickers...). The shop lists
+    // newest first; inside each group the older product comes first.
+    function rank(p) {
+      var n = (p.name || "").toLowerCase();
+      return /\b(tee|t-shirt|shirt)\b/.test(n) ? 0 : /hoodie|sweatshirt/.test(n) ? 1 : /\b(hat|cap|beanie)\b/.test(n) ? 2 : 3;
+    }
+    data.products = data.products.map(function (p, i) { return { p: p, i: i }; })
+      .sort(function (a, b) { return rank(a.p) - rank(b.p) || b.i - a.i; })
+      .map(function (x) { return x.p; });
     var before = document.getElementById("download");
     if (!before) return;
 
