@@ -1900,6 +1900,7 @@ class HubApp(Gtk.Application):
             self.win.refit()
             GLib.timeout_add(500, lambda: self.win.iconify() or False)
             return
+        self.win.deiconify()                                                  # it may be tucked into the taskbar
         self.win.goto(page if page in ("power", "settings") else "home")      # Menu held: Power page
         if dock_desktop() != getattr(self.win, "as_window", False):
             self.win.refit()                                                  # Dock Mode on/off: window or full screen
@@ -1912,6 +1913,7 @@ class HubApp(Gtk.Application):
     def ensure_front(self):
         if self.win and not self.win.is_active() and not app_window_open():
             log("hub not in front: re-mapping")
+            self.win.deiconify()                    # or the fresh window would come back minimized
             self.win.hide()
             self.win.show()
             self.win.fullscreen()

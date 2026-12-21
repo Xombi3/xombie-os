@@ -3,6 +3,9 @@
 # Starting /usr/bin/xombie-hub a second time does the same thing, but loads Python and GTK
 # first (1-2 s on a Pi Zero 2); this asks the running Hub directly over D-Bus instead.
 # Falls back to the slow way when the Hub is not running or gdbus is missing.
+# In Dock Mode the Hub may be minimized in the taskbar: only a real launch carries the focus
+# token the compositor needs to bring a minimized window back, so use the slow way there.
+[ "$(cat "${XDG_RUNTIME_DIR:-/tmp}/xombie-dockmode" 2>/dev/null)" = on ] && exec /usr/bin/xombie-hub
 gdbus call --session --timeout 3 --dest os.xombie.Hub --object-path /os/xombie/Hub \
     --method org.freedesktop.Application.Activate "{}" >/dev/null 2>&1 && exit 0
 exec /usr/bin/xombie-hub
