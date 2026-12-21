@@ -25,7 +25,9 @@ reconfigure() {   # make labwc re-read rc.xml
 }
 
 desktop_rc() {    # Xombie's rc.xml without the "every window full screen" rule
-    mkdir -p "$(dirname "$RC_USER")"
+    mkdir -p "$(dirname "$RC_USER")" "$HOME/.cache/xombie"
+    made="$HOME/.cache/xombie/rc-desktop.xml"       # made once, again only when Xombie's rc.xml changes
+    if [ -s "$made" ] && [ "$made" -nt "$RC_SYS" ]; then cp -f "$made" "$RC_USER"; return 0; fi
     python3 - "$RC_SYS" "$RC_USER" <<'PY'
 import re, sys
 src, dst = sys.argv[1], sys.argv[2]
@@ -36,6 +38,8 @@ s = re.sub(r'\s*<windowRule identifier="\*" type="normal">\s*<action name="Maxim
 s = s.replace("<!-- Xombie OS: small screen", "<!-- Xombie OS (Dock Mode: desktop on the TV): small screen")
 open(dst, "w").write(s)
 PY
+    cp -f "$RC_USER" "$made" 2>/dev/null
+    return 0
 }
 
 panel_on() {
@@ -57,7 +61,7 @@ case "$1" in
         echo on > "$STATE"
         log "on: desktop with taskbar"
         echo dock > "$RUN/xombie-hub.cmd"           # the Hub becomes a window, tucked into the taskbar
-        /usr/bin/xombie-hub >/dev/null 2>&1 &
+        /usr/bin/xombie-hub-poke >/dev/null 2>&1 &
         ;;
     off)
         [ "$(cat "$STATE" 2>/dev/null)" = on ] || exit 0
@@ -66,7 +70,7 @@ case "$1" in
         echo off > "$STATE"
         log "off: handheld"
         echo undock > "$RUN/xombie-hub.cmd"         # back to the full-screen Hub, in front
-        /usr/bin/xombie-hub >/dev/null 2>&1 &
+        /usr/bin/xombie-hub-poke >/dev/null 2>&1 &
         ;;
     status) cat "$STATE" 2>/dev/null || echo off ;;
     *) echo "usage: xombie-dockmode on|off|status" >&2; exit 2 ;;

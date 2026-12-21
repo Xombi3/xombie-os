@@ -1,0 +1,8 @@
+#!/bin/sh
+# Bring the running Hub to the front (it then reads $XDG_RUNTIME_DIR/xombie-hub.cmd, if any).
+# Starting /usr/bin/xombie-hub a second time does the same thing, but loads Python and GTK
+# first (1-2 s on a Pi Zero 2); this asks the running Hub directly over D-Bus instead.
+# Falls back to the slow way when the Hub is not running or gdbus is missing.
+gdbus call --session --timeout 3 --dest os.xombie.Hub --object-path /os/xombie/Hub \
+    --method org.freedesktop.Application.Activate "{}" >/dev/null 2>&1 && exit 0
+exec /usr/bin/xombie-hub

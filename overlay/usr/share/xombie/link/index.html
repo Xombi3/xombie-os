@@ -225,12 +225,17 @@ function toast(msg) {
 
 async function api(path, opts = {}) {
   let r;
-  try {
-    r = await fetch(path, { credentials: "same-origin", ...opts });
-  } catch (e) {
-    // the request never reached the HackberryPi: Wi-Fi blip, or it is restarting
-    try { r = await new Promise((ok, no) => setTimeout(() => fetch(path, { credentials: "same-origin", ...opts }).then(ok, no), 1500)); }
-    catch (e2) { throw new Error("Can't reach the HackberryPi right now. Check its Wi-Fi and try again."); }
+  // The request never reaching the HackberryPi means a Wi-Fi blip or a restart. Reading things
+  // (GET) is safe to repeat, so keep trying for about 12 seconds. Actions (POST: a key press,
+  // a delete) get one repeat only, so nothing can happen twice.
+  const waits = (opts.method || "GET") === "GET" ? [1000, 2000, 4000, 5000] : [1500];
+  for (let i = 0; ; i++) {
+    try { r = await fetch(path, { credentials: "same-origin", ...opts }); break; }
+    catch (e) {
+      if (i >= waits.length) throw new Error("Can't reach the HackberryPi right now. Check its Wi-Fi and try again.");
+      if (i === 1) toast("Reconnecting to the HackberryPi...");
+      await new Promise((ok) => setTimeout(ok, waits[i]));
+    }
   }
   if (r.status === 401) { showLogin(); throw new Error("login"); }
   const ct = r.headers.get("Content-Type") || "";

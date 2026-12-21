@@ -71,14 +71,14 @@ CSS_TEMPLATE = """
 window { background: radial-gradient(circle at 50%% 0%%, %(top)s 0%%, %(middle)s 70%%, %(bottom)s 100%%); }
 .wordmark { font-family: Creepster; font-size: 24px; color: @accent; text-shadow: 0 0 10px alpha(@accent,0.6); }
 .clock { font-family: Metamorphous; font-size: 17px; color: #eaf7f2; }
-.statusline { font-size: 10px; color: #86b6ac; }
+.statusline { font-size: 11px; color: #86b6ac; }
 .pagetitle { font-family: Metamorphous; font-size: 13px; color: #8fd0c4; }
 .hintbar {
-  font-size: 10px; font-weight: bold; color: #03201e;
+  font-size: 11px; font-weight: bold; color: #03201e;
   background: linear-gradient(to right, alpha(@accent,0.92), alpha(@accent,0.72));
   border-radius: 14px; padding: 4px 12px;
 }
-.dim { font-size: 11px; color: #8fc2b8; }
+.dim { font-size: 12px; color: #8fc2b8; }
 scrolledwindow, viewport { background: transparent; border: none; }
 
 button.tile {
@@ -99,7 +99,7 @@ button.tile:focus {
   box-shadow: 0 0 16px alpha(@accent, 0.75), inset 0 0 10px alpha(@accent, 0.18);
 }
 button.tile label.name { font-size: 13px; font-weight: bold; color: #eafff8; }
-button.tile label.sub  { font-size: 9px; color: #8fc2b8; }
+button.tile label.sub  { font-size: 10px; color: #8fc2b8; }
 @keyframes xombie-glow { 0%% { opacity: 1.0; } 50%% { opacity: 0.35; } 100%% { opacity: 1.0; } }
 label.badge { color: #8cff5a; font-size: 18px; font-weight: bold; text-shadow: 0 0 6px #8cff5a;
               animation: xombie-glow 1.6s ease-in-out infinite; margin: 0 4px; }
@@ -109,6 +109,11 @@ entry {
   border-radius: 10px; padding: 5px 10px; font-size: 14px; caret-color: @accent;
 }
 list { background: transparent; }
+progressbar.meter trough { min-height: 14px; min-width: 150px; border-radius: 7px; background-color: alpha(#eafff8, 0.14);
+    border: 1px solid alpha(@accent, 0.35); }
+progressbar.meter progress { min-height: 14px; border-radius: 7px; background-color: @accent; border: none; }
+progressbar.meter.full progress { background-color: #ff5a6e; }
+label.meterpct { font-size: 13px; font-weight: bold; color: #eafff8; }
 row { border-radius: 10px; padding: 8px 10px; margin: 1px 0; }
 row:selected { background-color: alpha(#15807b, 0.9); box-shadow: 0 0 12px alpha(@accent,0.5); }
 row label.name { font-size: 13px; font-weight: bold; color: #eafff8; }
@@ -530,23 +535,22 @@ class Hub(Gtk.ApplicationWindow):
         self.pins = sync_pins()
         self.stack.add_named(self.grid_page("home", None, self.home_tiles()), "home")
         self.stack.add_named(self.grid_page("settings", "Settings", [
-            ("Rise", "Xombie updates", "updates", lambda: self.launch_cmd(["/usr/bin/xombie-rise"], "Rise")),
+            # everyday things first, then personal touches, then gadgets, then the rarely needed
             ("Wi-Fi", "Networks", "wifi", lambda: self.show_wifi()),
             ("Bluetooth", "Devices", "bluetooth", lambda: self.show_opts("bluetooth")),
             ("Sound", "Volume", "sound", lambda: self.show_opts("sound")),
             ("Display", "Screen", "display", lambda: self.show_opts("display")),
+            ("Rise", "Xombie updates", "updates", lambda: self.launch_cmd(["/usr/bin/xombie-rise"], "Rise")),
+            ("Storage", "Space", "storage", lambda: self.show_opts("storage")),
+            ("Theme", "", "graveyard", self.next_theme),
+            ("Text size", "", "settings", self.next_size),
+            ("Mods", "Tiles & themes", "mods", lambda: self.show_opts("mods")),
             ("Xombie Link", "Phone & PC", "link", lambda: self.show_opts("link")),
             ("IR Remote", "USB blaster", "remote", lambda: self.show_opts("ir")),
             ("BLE Scanner", "Nearby gadgets", "radar", lambda: self.show_opts("ble")),
-            ("Mods", "Tiles & themes", "mods", lambda: self.show_opts("mods")),
             ("Date & time", "Time zone", "clock", lambda: self.show_opts("time")),
-            ("Storage", "Space", "storage", lambda: self.show_opts("storage")),
-            ("About", "This device", "about", lambda: self.show_opts("about")),
-            ("Theme", "", "graveyard", self.next_theme),
-            ("Text size", "", "settings", self.next_size),
             ("Password", "Change it", "password", lambda: terminal("passwd", "Change password")),
-            ("Updates", "System update", "updates",
-             lambda: terminal("sudo dpkg --configure -a; sudo apt update && sudo apt full-upgrade", "Updates")),
+            ("About", "This device", "about", lambda: self.show_opts("about")),
             ("Advanced", "More", "advanced", lambda: self.show_opts("advanced")),
             ("Back", "", "hub", lambda: self.goto("home")),
         ]), "settings")
@@ -647,7 +651,13 @@ class Hub(Gtk.ApplicationWindow):
             return
         names.insert(j, names.pop(i))
         self.save_order(names)
-        self.rebuild_home(self.carry).get_style_context().add_class("carry")
+        buttons = self.grids["home"]
+        buttons.insert(j, buttons.pop(i))
+        grid = buttons[0].get_parent()
+        for n in range(min(i, j), max(i, j) + 1):           # only the tiles between old and new spot shift
+            grid.child_set_property(buttons[n], "left-attach", n % COLS)
+            grid.child_set_property(buttons[n], "top-attach", n // COLS)
+        buttons[j].grab_focus()
 
     def save_order(self, names):
         os.makedirs(os.path.dirname(ORDER_FILE), exist_ok=True)
@@ -660,9 +670,12 @@ class Hub(Gtk.ApplicationWindow):
 
     def carry_end(self, keep=True):
         name, self.carry = self.carry, None
-        if not keep:
+        if keep:
+            for b in self.grids["home"]:
+                b.get_style_context().remove_class("carry")
+        else:
             self.save_order(self.carry_from)
-        self.rebuild_home(name)
+            self.rebuild_home(name)
         self.hint.set_text(HINT_HOME)
         self.flash(f"{name} moved" if keep else "Put back", 2)
 
@@ -769,7 +782,14 @@ class Hub(Gtk.ApplicationWindow):
             row.data, row.text = data, title.lower()
             h = Gtk.Box(spacing=8)
             h.pack_start(label(title, "name"), True, True, 0)
-            if right:
+            if isinstance(right, tuple) and right[0] == "meter":
+                h.pack_end(label(right[2], "meterpct"), False, False, 0)
+                bar = Gtk.ProgressBar(fraction=max(0.0, min(1.0, right[1])), valign=Gtk.Align.CENTER)
+                bar.get_style_context().add_class("meter")
+                if right[1] >= 0.9:
+                    bar.get_style_context().add_class("full")
+                h.pack_end(bar, False, False, 0)
+            elif right:
                 h.pack_end(label(right, "dim"), False, False, 0)
             row.add(h)
             lb.add(row)
@@ -1338,11 +1358,27 @@ class Hub(Gtk.ApplicationWindow):
 
     def bt_pair(self, mac):
         def go():
-            self.flash("Pairing... this takes about 30 seconds", 35)
+            self.flash("Getting ready to pair...", 90)
 
             def work():
-                res = sh(["/usr/bin/xombie-bt-pair", mac], timeout=60).strip().splitlines()
-                res = res[-1] if res else "FAILED: no answer"
+                # the helper says what it is doing as it goes ("STAGE Pairing"); show each step
+                res = "FAILED: no answer"
+                try:
+                    p = subprocess.Popen(["/usr/bin/xombie-bt-pair", mac], stdout=subprocess.PIPE,
+                                         stderr=subprocess.DEVNULL, text=True)
+                    killer = threading.Timer(110, p.kill)
+                    killer.start()
+                    for line in p.stdout:
+                        line = line.strip()
+                        if line.startswith("STAGE "):
+                            GLib.idle_add(lambda t=line[6:]: (self.ir_big(t + "...", "#c79bff") if self.opt_page == "ble"
+                                                              else self.flash(t + "...", 90)) and False)
+                        elif line:
+                            res = line
+                    p.wait()
+                    killer.cancel()
+                except Exception as e:                      # noqa: BLE001
+                    log("bluetooth pair crashed", repr(e))
                 log("bluetooth pair", mac, res)
                 msg = {"CONNECTED": "✓ Paired and connected", "PAIRED": "✓ Paired (connect from the device if needed)"}.get(
                     res, "✗ " + res.replace("FAILED: ", "") + ". Is it in pairing mode?")
@@ -1372,7 +1408,6 @@ class Hub(Gtk.ApplicationWindow):
         home = os.path.expanduser("~")
         used = total - free
         pct = round(100 * used / total) if total else 0
-        full = round(pct * 16 / 100)
         try:
             junk = int(subprocess.run(HELPER + ["cleanup", "dry"], capture_output=True, text=True,
                                       timeout=60).stdout.strip().split()[-1])
@@ -1400,7 +1435,7 @@ class Hub(Gtk.ApplicationWindow):
             shutil.rmtree(bin_dir, ignore_errors=True)
             return f"Graveyard bin emptied: {gb(bin_size)} freed"
 
-        rows = [("Card", "█" * full + "░" * (16 - full) + f"  {pct}%", None),
+        rows = [("Card", ("meter", pct / 100, f"{pct}% full"), None),
                 ("Used", f"{gb(used)} of {gb(total)}", None),
                 ("Free space", gb(free), None),
                 ("Your files", gb(max(0, du(home) - bin_size)), None),
@@ -1484,9 +1519,13 @@ class Hub(Gtk.ApplicationWindow):
                 ("Classic desktop", "on" if classic else "off", toggle_classic),
                 ("Remote login (SSH)", "on" if ssh_on else "off", toggle_ssh),
                 ("Reset Hub tile order", "moved tiles go back", self.reset_tiles),
+                ("Update everything else", "Debian system packages",
+                 lambda: terminal("sudo dpkg --configure -a; sudo apt update && sudo apt full-upgrade", "System update")
+                 and "navigated" or "navigated"),
                 ("Peek at the desktop", "", lambda: self.iconify() or "navigated")], \
             ("Classic desktop brings back the Raspberry Pi desktop and taskbar behind the Hub (uses more memory). "
-             "Remote login lets other computers on your Wi-Fi log in with your password.")
+             "Remote login lets other computers on your Wi-Fi log in with your password. "
+             "Rise keeps Xombie itself up to date; Update everything else also updates the Debian system underneath (slow).")
 
     # ---------------------------------------------------------- clock ----
     def tick_clock(self):

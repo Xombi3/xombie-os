@@ -111,7 +111,7 @@ def hub(page=None):
         with open(f"{RUNTIME}/xombie-hub.cmd", "w") as f:
             f.write(page)
         os.chown(f"{RUNTIME}/xombie-hub.cmd", 1000, 1000)
-    session(["/usr/bin/xombie-hub"])
+    session(["/usr/bin/xombie-hub-poke"])
 
 
 # ------------------------------------------------------------- actions

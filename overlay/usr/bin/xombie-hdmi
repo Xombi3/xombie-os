@@ -89,7 +89,7 @@ sound_back() {
 dock() {
     # labwc adds the TV as an output a moment after the cable goes in
     i=0; tv=$(hdmi_out)
-    while [ -z "$tv" ] && [ $i -lt 10 ]; do sleep 0.5; i=$((i + 1)); tv=$(hdmi_out); done
+    while [ -z "$tv" ] && [ $i -lt 25 ]; do sleep 0.2; i=$((i + 1)); tv=$(hdmi_out); done
     panel=$(panel_out)
     [ -n "$tv" ] || { log "cable in, but labwc shows no HDMI output"; undock; return 1; }
     m=$(pick_mode "$tv")
@@ -120,7 +120,7 @@ undock() {
             wlr-randr --output "$panel" --on --scale "$(scale)" >> "$LOG" 2>&1 && break
             sleep 0.5; panel=$(panel_out)
         done
-        ( sleep 0.6; backlight on ) &              # light up once a fresh picture is on it
+        ( sleep 0.4; backlight on ) &              # light up once a fresh picture is on it
     else
         log "no 4\" screen output found!"; outputs >> "$LOG"
     fi
@@ -162,7 +162,7 @@ case "${1:-watch}" in
         while read -r _; do
             now=$(hdmi_plugged && echo in || echo out)
             [ "$now" = "$last" ] && continue
-            last=$now; log "cable $now"; sleep 1; apply
+            last=$now; log "cable $now"; sleep 0.3; apply
         done ;;
     *) echo "usage: xombie-hdmi [watch|apply|status]" >&2; exit 2 ;;
 esac

@@ -435,7 +435,7 @@ class Viewer(Gtk.Window):
                 pass
         subprocess.call(HELPER + ["keys", "off"])
         try:                                   # bring the Hub back to the front
-            subprocess.Popen(["/usr/bin/xombie-hub"], start_new_session=True)
+            subprocess.Popen(["/usr/bin/xombie-hub-poke"], start_new_session=True)
         except OSError:
             pass
         Gtk.main_quit()
