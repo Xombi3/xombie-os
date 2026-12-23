@@ -2055,7 +2055,7 @@ class QuickPanel(Gtk.Window):
             self.lb.add(row)
             self.widgets[key] = (row, bar, val)
         box.pack_start(self.lb, True, True, 0)
-        self.hint = label("W/S pick  ·  A/D down/up  ·  Enter switch  ·  Back = close  ·  key 1 twice = Hub",
+        self.hint = label("W/S pick  ·  A/D down/up  ·  Enter switch  ·  Back = close  ·  Call key twice = Hub",
                           "hintbar", wrap=True, xalign=0.5)
         box.pack_end(self.hint, False, False, 0)
         self.add(box)

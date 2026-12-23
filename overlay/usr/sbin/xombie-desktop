@@ -234,11 +234,22 @@ case "${1:-}" in
         echo "-- install log (last 80)"; tail -n 80 /var/log/xombie-install.log 2>/dev/null
         echo "-- lightdm (last 40)"; tail -n 40 /var/log/lightdm/lightdm.log 2>/dev/null
         echo "-- session errors (last 40)"; tail -n 40 "$h/.xsession-errors" 2>/dev/null
+        echo "-- memory guard (last 30)"; tail -n 30 /var/log/xombie-memguard.log 2>/dev/null
         if [ "$tag" = shutdown ]; then
             echo "-- journal warnings this boot (last 120)"
             journalctl -b -p warning --no-pager 2>/dev/null | tail -n 120
         fi
     } > "$out/$tag.txt" 2>&1
+    # Screenshots (quick panel > Take a screenshot) also go to the boot drive, so they can be
+    # picked up on any PC from the card: the newest 40, in a folder called xombie-screenshots.
+    shots=/boot/firmware/xombie-screenshots
+    if ls "$h"/Pictures/xombie-*.png >/dev/null 2>&1; then
+        mkdir -p "$shots"
+        ls -t "$h"/Pictures/xombie-*.png 2>/dev/null | head -n 40 | while read -r f; do
+            [ -e "$shots/$(basename "$f")" ] || cp -f "$f" "$shots/" 2>/dev/null
+        done
+        ls -t "$shots"/xombie-*.png 2>/dev/null | tail -n +41 | while read -r f; do rm -f "$f"; done
+    fi
     sync
     exit 0
     ;;
