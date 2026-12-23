@@ -1642,9 +1642,13 @@ class Hub(Gtk.ApplicationWindow):
         cur = read(THEME_FILE, "teal")
         nxt = keys[(keys.index(cur) + 1) % len(keys)] if cur in keys else "teal"
         if subprocess.call(HELPER + ["theme", nxt]) == 0:
-            for cmd in (["pcmanfm-pi", "--reconfigure"], ["pcmanfm", "--reconfigure"]):
-                if shutil.which(cmd[0]):
-                    subprocess.call(cmd)
+            # Tell the desktop's file manager about the new wallpaper - but only if it is running
+            # (Dock Mode). Asking one that is not running starts a new one and never returns,
+            # which used to hang the whole Hub on this tile.
+            for name in ("pcmanfm-pi", "pcmanfm"):
+                if shutil.which(name) and subprocess.run(["pgrep", "-x", name], capture_output=True).returncode == 0:
+                    subprocess.Popen([name, "--reconfigure"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                     start_new_session=True)
                     break
         self.apply_accent(nxt)
         self.refresh_setting_tiles()
