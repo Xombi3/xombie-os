@@ -90,7 +90,7 @@ static int caps_fired, paused;
 static long long now_ms(void);
 static void quick_panel(void)
 {
-    klog("key 1 held: quick panel");
+    klog("key 1: quick panel");
 #ifdef UNIT_TEST
     printf("QUICK PANEL\n");
 #else

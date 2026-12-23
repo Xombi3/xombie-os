@@ -1,0 +1,13 @@
+[Unit]
+Description=Xombie OS memory guard (closes the biggest app before the device freezes)
+After=local-fs.target
+
+[Service]
+ExecStart=/usr/lib/xombie/xombie-memguard
+Restart=always
+RestartSec=10
+OOMScoreAdjust=-900
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target

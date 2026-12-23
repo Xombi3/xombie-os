@@ -2233,6 +2233,11 @@ class HubApp(Gtk.Application):
         self.win.goto(page if page in ("power", "settings") else "home")      # Menu held: Power page
         if page == "lowbat":
             self.win.battery_watch()                                          # the shutdown countdown
+        if page.startswith("lowmem"):                                         # from xombie-memguard
+            what = page.partition(":")[2] or "an app"
+            what = {"M5CardputerZero": "the Store app"}.get(what, what)
+            log("memory guard closed", what)
+            self.win.flash(f"Out of memory: closed {what} to keep the HackberryPi from freezing.", 12)
         if dock_desktop() != getattr(self.win, "as_window", False):
             self.win.refit()                                                  # Dock Mode on/off: window or full screen
         self.win.present()

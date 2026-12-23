@@ -47,7 +47,7 @@ fi
 
 # --- Xombie services
 systemctl --no-reload enable xombie-update.service xombie-repair.service xombie-net.service \
-    xombie-logs.service xombie-appfix.service xombie-measure.timer xombie-battery.service xombie-trackkeys.service >/dev/null 2>&1 || true
+    xombie-logs.service xombie-appfix.service xombie-measure.timer xombie-battery.service xombie-trackkeys.service xombie-memguard.service >/dev/null 2>&1 || true
 systemctl --no-reload enable xombie-compositor.service >/dev/null 2>&1 || true
 
 # --- if the system is up and running (an upgrade from Rise), let systemd see the new units now

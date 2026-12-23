@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Xombie OS memory guard.
+
+A HackberryPi Zero has 512 MB. When an app (or several opened in a row) eats all of it, Linux
+does not stop politely: everything slows to a crawl and the device looks frozen, and the only
+way out is pulling the power - which is how cards get corrupted.
+
+This watches memory every two seconds. When it is nearly gone it closes the biggest app (never
+the desktop, the Hub or Xombie's own services), so the device stays usable, and tells the Hub
+so the Hub can say what happened.
+
+    close when:  under 35 MB available AND swap nearly full,  or  under 12 MB available
+    log:         /var/log/xombie-memguard.log
+    last words:  /boot/firmware/xombie-logs/memory.txt  (a few lines when memory is tight, so a
+                 freeze that still gets through can be understood afterwards)
+"""
+import ctypes
+import os
+import pwd
+import signal
+import subprocess
+import time
+
+LOG = "/var/log/xombie-memguard.log"
+BOOT_NOTE = "/boot/firmware/xombie-logs/memory.txt"
+TIGHT_MB, LOW_MB, EMPTY_MB = 60, 35, 12
+# never closed: the desktop itself and Xombie's own pieces
+PROTECT = ("labwc", "lightdm", "Xwayland", "systemd", "dbus-daemon", "dbus-broker", "pipewire", "wireplumber",
+           "xombie-hub", "xombie-link", "xombie-compositor", "xombie-shell", "xombie-hdmi", "xombie-memguard",
+           "wf-panel-pi", "pcmanfm", "sshd", "bash", "sh", "login", "NetworkManager", "bluetoothd")
+
+
+def log(msg):
+    try:
+        with open(LOG, "a") as f:
+            f.write(time.strftime("%F %T ") + msg + "\n")
+    except OSError:
+        pass
+
+
+def meminfo():
+    d = {}
+    with open("/proc/meminfo") as f:
+        for ln in f:
+            k, v = ln.split(":", 1)
+            d[k] = int(v.split()[0]) // 1024
+    return d.get("MemAvailable", 0), d.get("SwapFree", 0), d.get("SwapTotal", 0)
+
+
+def is_critical(avail, swap_free, swap_total):
+    if avail < EMPTY_MB:
+        return True
+    swap_gone = swap_total == 0 or swap_free < max(40, swap_total * 0.12)
+    return avail < LOW_MB and swap_gone
+
+
+def processes():
+    """[(rss_mb, pid, ppid, name, cmdline)] for the desktop user's processes."""
+    out = []
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            if os.stat(f"/proc/{pid}").st_uid != 1000:
+                continue
+            with open(f"/proc/{pid}/stat") as f:
+                stat = f.read()
+            name = stat[stat.index("(") + 1:stat.rindex(")")]
+            rest = stat[stat.rindex(")") + 2:].split()
+            ppid, rss_pages = int(rest[1]), int(rest[21])
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                cmd = f.read().replace(b"\0", b" ").decode("utf-8", "replace").strip()
+            out.append((rss_pages * os.sysconf("SC_PAGE_SIZE") // (1024 * 1024), int(pid), ppid, name, cmd))
+        except (OSError, ValueError, IndexError):
+            continue
+    return out
+
+
+def protected(name, cmd):
+    if name in PROTECT:
+        return True
+    return any(f"/{p}" in cmd.split(" ")[0] or f"/usr/bin/{p}" in cmd or f"/usr/lib/xombie/{p}" in cmd
+               for p in PROTECT if p.startswith("xombie-"))
+
+
+def pick_victim(procs):
+    """The biggest thing that is safe to close. An app inside a Xombie app window counts as that app."""
+    best = None
+    for rss, pid, _ppid, name, cmd in sorted(procs, reverse=True):
+        if "/usr/bin/xombie-run" in cmd:          # the window around an app: its child is the app
+            continue
+        if protected(name, cmd):
+            continue
+        best = (rss, pid, name)
+        break
+    return best
+
+
+def tell_hub(name):
+    try:
+        user = pwd.getpwuid(1000).pw_name
+        run = "/run/user/1000"
+        with open(f"{run}/xombie-hub.cmd", "w") as f:
+            f.write(f"lowmem:{name}")
+        os.chown(f"{run}/xombie-hub.cmd", 1000, 1000)
+        subprocess.Popen(["runuser", "-u", user, "--", "env", f"XDG_RUNTIME_DIR={run}", "WAYLAND_DISPLAY=wayland-0",
+                          "/usr/bin/xombie-hub-poke"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception as e:                              # noqa: BLE001
+        log(f"could not tell the Hub: {e!r}")
+
+
+def boot_note(text):
+    """A line on the boot drive, written through at once: readable on a PC after a freeze."""
+    try:
+        os.makedirs(os.path.dirname(BOOT_NOTE), exist_ok=True)
+        if os.path.exists(BOOT_NOTE) and os.path.getsize(BOOT_NOTE) > 20000:
+            os.replace(BOOT_NOTE, BOOT_NOTE + ".old")
+        with open(BOOT_NOTE, "a") as f:
+            f.write(time.strftime("%F %T ") + text + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+    except OSError:
+        pass
+
+
+def main():
+    try:                                               # stay in RAM: this must still run when memory is gone
+        ctypes.CDLL("libc.so.6", use_errno=True).mlockall(3)
+    except OSError:
+        pass
+    try:
+        with open("/proc/self/oom_score_adj", "w") as f:
+            f.write("-900")
+    except OSError:
+        pass
+    log("watching memory")
+    last_note = 0.0
+    while True:
+        time.sleep(2)
+        try:
+            avail, sfree, stot = meminfo()
+        except (OSError, ValueError):
+            continue
+        if avail < TIGHT_MB and time.monotonic() - last_note > 15:
+            last_note = time.monotonic()
+            top = ", ".join(f"{n} {r} MB" for r, _p, _pp, n, _c in sorted(processes(), reverse=True)[:4])
+            boot_note(f"tight: {avail} MB free, swap {sfree}/{stot} MB free; biggest: {top}")
+        if not is_critical(avail, sfree, stot):
+            continue
+        victim = pick_victim(processes())
+        if not victim:
+            log(f"memory critical ({avail} MB) but nothing safe to close")
+            time.sleep(8)
+            continue
+        rss, pid, name = victim
+        msg = f"out of memory ({avail} MB free, swap {sfree}/{stot}): closing {name} (pid {pid}, {rss} MB)"
+        log(msg)
+        boot_note(msg)
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+        tell_hub(name)
+        time.sleep(6)                                  # give the memory time to come back before judging again
+
+
+if __name__ == "__main__":
+    main()
