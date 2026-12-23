@@ -42,6 +42,9 @@ ACCENTS = {"teal": "#9eff59", "moonlight": "#8fd3ff", "dusk": "#ff9d5c"}
 BACKGROUND = {"top": "#0a2a2b", "middle": "#061b1c", "bottom": "#03100f"}
 MODS_DIR = os.path.expanduser("~/.local/share/xombie/mods")
 MODS_ON = os.path.expanduser("~/.config/xombie/mods-on")
+# Which colors the Hub wears: "none" = the built-in theme, a mod id = that mod's colors,
+# no file = the last switched-on theme mod (how it worked before there was a Themes page).
+THEME_MOD = os.path.expanduser("~/.config/xombie/theme-mod")
 
 
 def mods_installed():
@@ -61,10 +64,28 @@ def css_colors(theme):
     colors = dict(BACKGROUND, accent=ACCENTS.get(theme, ACCENTS["teal"]))
     if not mods_on():
         return colors                            # no mods: don't spend time looking for them
-    for m in mods_installed():
-        if m["id"] in mods_on() and m.get("theme"):
-            colors.update(m["theme"])            # the last switched-on theme mod wins
+    m = theme_mod()
+    if m:
+        colors.update(m["theme"])
     return colors
+
+
+def theme_mod(mods=None):
+    """The mod whose colors are in use, or None when the built-in theme is."""
+    pick = read(THEME_MOD, "").strip()
+    if pick == "none":
+        return None
+    on = mods_on()
+    themed = [m for m in (mods if mods is not None else mods_installed()) if m["id"] in on and m.get("theme")]
+    if pick:
+        return next((m for m in themed if m["id"] == pick), None)
+    return themed[-1] if themed else None        # the last switched-on theme mod wins
+
+
+def pick_theme_mod(mod_id):
+    os.makedirs(os.path.dirname(THEME_MOD), exist_ok=True)
+    with open(THEME_MOD, "w") as f:
+        f.write(mod_id + "\n")
 
 CSS_TEMPLATE = """
 @define-color accent %(accent)s;
@@ -575,7 +596,7 @@ class Hub(Gtk.ApplicationWindow):
             ("Display", "Screen", "display", lambda: self.show_opts("display")),
             ("Rise", "Xombie updates", "updates", lambda: self.launch_cmd(["/usr/bin/xombie-rise"], "Rise")),
             ("Storage", "Space", "storage", lambda: self.show_opts("storage")),
-            ("Theme", "", "graveyard", self.next_theme),
+            ("Theme", "", "graveyard", lambda: self.show_opts("themes")),
             ("Text size", "", "settings", self.next_size),
             ("Mods", "Tiles & themes", "mods", lambda: self.show_opts("mods")),
             ("Xombie Link", "Phone & PC", "link", lambda: self.show_opts("link")),
@@ -942,7 +963,7 @@ class Hub(Gtk.ApplicationWindow):
     # ------------------------------------------------------- settings pages
     # Each page is a list of rows: (title, value shown on the right, action or None).
     # Enter on a row runs its action, then the page refreshes.
-    OPT_TITLES = {"setup": "Welcome to Xombie OS", "bluetooth": "Bluetooth", "btscan": "Bluetooth: nearby devices", "sound": "Sound",
+    OPT_TITLES = {"themes": "Themes", "setup": "Welcome to Xombie OS", "bluetooth": "Bluetooth", "btscan": "Bluetooth: nearby devices", "sound": "Sound",
                   "display": "Display", "time": "Date & time", "zones": "Time zone",
                   "storage": "Storage", "about": "About Xombie", "advanced": "Advanced",
                   "link": "Xombie Link", "news": "What's new", "ir": "IR Remote", "irdev": "IR Remote", "ble": "BLE Scanner", "mods": "Xombie Mods"}
@@ -950,7 +971,7 @@ class Hub(Gtk.ApplicationWindow):
     def show_opts(self, page):
         self.opt_page = page
         title = self.OPT_TITLES.get(page, "Settings")
-        if page in ("bluetooth", "btscan", "storage", "about", "ir", "irdev", "ble", "mods"):
+        if page in ("bluetooth", "btscan", "storage", "about", "ir", "irdev", "ble", "mods", "themes"):
             # these read the system (slow commands): fill them in off the UI thread
             self.set_rows("opts", [])
             self.lists["opts"][1].set_text("Reading...")
@@ -1249,7 +1270,12 @@ class Hub(Gtk.ApplicationWindow):
                 other = next((x for x in self.mods_cache if x["id"] in on and x["boot"]), None)
                 subprocess.call(HELPER + (["bootart", os.path.join(other["path"], "boot")] if other else ["bootart", "off"]))
         if m["theme"]:
+            if turning_on:
+                pick_theme_mod(m["id"])
+            elif read(THEME_MOD, "").strip() == m["id"]:
+                pick_theme_mod("none")
             self.apply_accent(read(THEME_FILE, "teal"))
+            self.refresh_setting_tiles()
         self.mods_cache = None
         GLib.idle_add(lambda: self.refresh_pins(force=True) and False)   # the mod's tiles on/off the Hub
         GLib.idle_add(lambda: self.show_opts("mods") and False)
@@ -1310,8 +1336,7 @@ class Hub(Gtk.ApplicationWindow):
             rows += [("Brightness", f"{pct}%", None),
                      ("Brighter", "+20%", set_pct(min(100, pct + 20))),
                      ("Dimmer", "-20%", set_pct(max(10, pct - 20)))]
-        rows += [("Theme", dict(THEMES).get(read(THEME_FILE, "teal"), "Teal Crypt"),
-                  lambda: self.next_theme() or None),
+        rows += [("Theme", "choose", lambda: self.show_opts("themes") or "navigated"),
                  ("Text size", dict(SIZES).get(read(SCALE_FILE, "1.5"), "Large"),
                   lambda: self.next_size() or None)]
         hc = hdmi_conf()
@@ -1633,25 +1658,48 @@ class Hub(Gtk.ApplicationWindow):
     # ---------------------------------------------------------- settings --
     def refresh_setting_tiles(self):
         if self.theme_tile:
-            self.theme_tile.sub_label.set_text(dict(THEMES).get(read(THEME_FILE, "teal"), "Teal Crypt"))
+            m = theme_mod()
+            self.theme_tile.sub_label.set_text(m["name"] if m else dict(THEMES).get(read(THEME_FILE, "teal"), "Teal Crypt"))
         if self.size_tile:
             self.size_tile.sub_label.set_text(dict(SIZES).get(read(SCALE_FILE, "1.5"), "Large"))
 
-    def next_theme(self):
-        keys = [k for k, _ in THEMES]
+    def opts_themes(self):
+        """Settings > Theme: Xombie's own three, plus the colors of any switched-on mod. Pick one."""
+        mods = mods_installed() if mods_on() else []
+        active = theme_mod(mods)
         cur = read(THEME_FILE, "teal")
-        nxt = keys[(keys.index(cur) + 1) % len(keys)] if cur in keys else "teal"
-        if subprocess.call(HELPER + ["theme", nxt]) == 0:
+        rows = [(name, "in use" if (not active and key == cur) else "", lambda key=key: self.set_theme(key))
+                for key, name in THEMES]
+        on = mods_on()
+        for m in mods:
+            if m.get("theme") and m["id"] in on:
+                rows.append((m["name"], "in use  ·  mod" if active and active["id"] == m["id"] else "mod",
+                             lambda m=m: self.set_theme_mod(m)))
+        note = "Pick the colors the Hub wears. More themes come from mods: Settings > Mods."
+        return rows, note
+
+    def set_theme(self, key):
+        pick_theme_mod("none")                       # a built-in theme: mod colors step aside (the mod stays on)
+        if subprocess.call(HELPER + ["theme", key]) == 0:
             # Tell the desktop's file manager about the new wallpaper - but only if it is running
             # (Dock Mode). Asking one that is not running starts a new one and never returns,
-            # which used to hang the whole Hub on this tile.
+            # which used to hang the whole Hub here.
             for name in ("pcmanfm-pi", "pcmanfm"):
                 if shutil.which(name) and subprocess.run(["pgrep", "-x", name], capture_output=True).returncode == 0:
                     subprocess.Popen([name, "--reconfigure"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                      start_new_session=True)
                     break
-        self.apply_accent(nxt)
+        self.apply_accent(key)
         self.refresh_setting_tiles()
+        log("theme", key)
+        return f"Theme: {dict(THEMES).get(key, key)}"
+
+    def set_theme_mod(self, m):
+        pick_theme_mod(m["id"])
+        self.apply_accent(read(THEME_FILE, "teal"))
+        self.refresh_setting_tiles()
+        log("theme mod", m["id"])
+        return f"Theme: {m['name']}"
 
     def next_size(self):
         keys = [k for k, _ in SIZES]
