@@ -222,3 +222,42 @@
     render(d);
   }).catch(function () { if (cached && cached.d) render(cached.d); });
 })();
+
+/* ---- Gallery: real screenshots taken on the HackberryPi (files in docs/screenshots) ---- */
+(function () {
+  var after = document.getElementById("screens");
+  if (!after || document.getElementById("gallery")) return;
+  var BASE = "https://cdn.jsdelivr.net/gh/Xombi3/xombie-os@main/docs/screenshots/";
+  var PS = "'Press Start 2P', monospace";
+  var SHOTS = [
+    ["hub-moonlight.png", "The Hub", "Every app is a tile. Press M to move them around."],
+    ["hub-blood-moon.png", "Blood Moon mod", "Mods add tiles, colors and boot animations."],
+    ["settings.png", "Settings", "Wi-Fi, Bluetooth, Rise updates, themes and more."],
+    ["ghost-analyzer.png", "Ghost Analyzer", "Something is here. Probably your router."],
+    ["zombie.png", "Zombie", "An ASCII graveyard pet. Feed it."]
+  ];
+  function el(tag, css, text) {
+    var e = document.createElement(tag);
+    if (css) e.style.cssText = css;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  var sec = el("section", "max-width: 1200px; margin: 0 auto; padding: 0 32px 88px; display: flex; flex-direction: column; gap: 32px");
+  sec.id = "gallery";
+  sec.appendChild(el("h2", "margin: 0; font-family: " + PS + "; font-size: clamp(20px, 3.4vw, 32px); line-height: 1.4; color: #8cff5a; text-shadow: 4px 4px 0 #5b2a86", "SEEN ON THE SCREEN"));
+  sec.appendChild(el("p", "margin: 0; font-size: 26px; color: #e9e4f5; max-width: 720px", "Real screenshots, taken on a HackberryPi Zero with the quick panel's screenshot button."));
+  var grid = el("div", "display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 28px");
+  SHOTS.forEach(function (s) {
+    var card = el("a", "display: flex; flex-direction: column; text-decoration: none; color: #e9e4f5; background: #150f22; border: 4px solid #e9e4f5; box-shadow: 8px 8px 0 #5b2a86");
+    card.href = BASE + s[0]; card.target = "_blank"; card.rel = "noopener"; card.className = "xbtn";
+    var img = el("img", "display: block; width: 100%; aspect-ratio: 1 / 1; object-fit: cover; background: #0d0a14; border-bottom: 4px solid #e9e4f5");
+    img.loading = "lazy"; img.alt = s[1] + " screenshot"; img.src = BASE + s[0];
+    var body = el("div", "display: flex; flex-direction: column; gap: 10px; padding: 16px");
+    body.appendChild(el("div", "font-family: " + PS + "; font-size: 12px; line-height: 1.5; color: #8cff5a", s[1].toUpperCase()));
+    body.appendChild(el("div", "font-size: 22px; line-height: 1.2", s[2]));
+    card.appendChild(img); card.appendChild(body);
+    grid.appendChild(card);
+  });
+  sec.appendChild(grid);
+  after.parentNode.insertBefore(sec, after.nextSibling);
+})();
