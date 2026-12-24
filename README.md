@@ -59,6 +59,7 @@ Login: `xombie` / `xombie`. Change it in **Hub > Settings > Password**.
 | Enter, or one tap of the Call key | open, OK |
 | Call key, two quick taps | quick panel; twice more goes back to the Hub |
 | M (on the Hub) | pick up a tile, move it with W A S D, drop it with Enter |
+| U (in the Store) | update the highlighted app |
 | Back, three taps (or hold) | leave any app, back to the Hub |
 | Hub > Power > Shut down | turn off safely |
 

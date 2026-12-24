@@ -103,6 +103,23 @@ static void quick_panel(void)
 #endif
 }
 static void tap(int code);
+static int paused;
+/* A key the app window (xombie-run) asks us to type for it: the Store's "U = update"
+ * helper uses this. The request file is in a folder any local program can write, so only Enter and
+ * U are ever accepted from it. */
+#define INJECT_FILE "/run/xombie/keys-inject"
+static void inject_tick(void)
+{
+    FILE *f = fopen(INJECT_FILE, "r");
+    if (!f) return;
+    int codes[4], n = 0, c;
+    while (n < 4 && fscanf(f, "%d", &c) == 1) codes[n++] = c;
+    fclose(f);
+    unlink(INJECT_FILE);
+    if (paused) return;
+    for (int i = 0; i < n; i++)
+        if (codes[i] == KEY_ENTER || codes[i] == KEY_U) { tap(codes[i]); klog("typed key %d for the app", codes[i]); }
+}
 static void caps_tick(void)
 {
     if (caps_down_ms && !caps_fired && now_ms() - caps_down_ms >= CAPS_HOLD_MS) {
@@ -316,6 +333,7 @@ int main(int argc, char **argv)
             klog(paused ? "quick panel open: keys go to the panel" : "quick panel closed: keys go to the app");
         }
         caps_tick();
+        inject_tick();
         struct pollfd p[MAXDEV];
         for (int i = 0; i < ndev; i++) { p[i].fd = devs[i].fd; p[i].events = POLLIN; p[i].revents = 0; }
         int r = poll(p, ndev, caps_tap_ms ? 40 : 100);

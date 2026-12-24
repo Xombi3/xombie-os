@@ -42,6 +42,7 @@ APPDIR = "/usr/share/APPLaunch"
 KBD = "/dev/input/xombie-kbd"
 HELPER = ["sudo", "-n", "/usr/sbin/xombie-desktop"]
 MODE_FILE = "/run/xombie/keys-mode"
+INJECT_FILE = "/run/xombie/keys-inject"   # keys we ask the bridge to type (Enter and U only)
 HINTS = {"move": "WASD/trackpad move  |  Call/Enter = OK  |  TAP BACK 3x (or hold) = HOME",
          "type": "TYPING: all keys type letters  |  Alt+Space = back to WASD  |  MENU = HOME",
          "log":  "This app isn't drawing to the screen  |  MENU = HOME  |  T = hide log"}
@@ -205,7 +206,52 @@ class Viewer(Gtk.Window):
         runlog("started", self.title_text, "pid", self.child.pid, "argv", " ".join(self.argv))
         GLib.timeout_add(50, self.tick)
         GLib.timeout_add(500, self.read_log)
+        if sys.argv[1] == "store":
+            GLib.timeout_add(150, self.store_watch)
         return False
+
+    # ---- Store: U on the app list = update -------------------------------------------------
+    # The Store only listens for U (upgrade) on an app's detail page; on the list it ignores it.
+    # The Store prints every key it gets together with the screen it is on, so when U arrives on
+    # the list we open the selected app (Enter) and press U again once the detail page is up.
+    def store_watch(self):
+        if self.closing:
+            return False
+        try:
+            with open(APPLOG, "rb") as fh:
+                fh.seek(getattr(self, "store_pos", 0))
+                data = fh.read()
+        except OSError:
+            return True
+        cut = data.rfind(b"\n")
+        if cut < 0:
+            return True
+        self.store_pos = getattr(self, "store_pos", 0) + cut + 1
+        now = time.monotonic()
+        wait_until = getattr(self, "store_u_until", 0)
+        for ln in data[:cut].decode("utf-8", "replace").splitlines():
+            if wait_until and ("after=Detail" in ln or "screen=Detail" in ln):
+                wait_until = self.store_u_until = 0
+                self.type_keys(22)                              # U, now on the detail page
+                runlog("Store: U on the list -> opened the app and pressed U")
+            elif ("handle_key begin screen=Home code=22 " in ln and "release=0" in ln
+                  and "repeat=0" in ln and now - getattr(self, "store_u_last", 0) > 1.5):
+                self.store_u_last = now                         # each key is printed twice; act once
+                wait_until = self.store_u_until = now + 4
+                self.type_keys(28)                              # Enter: open the selected app
+        if wait_until and now > wait_until:
+            self.store_u_until = 0
+        return True
+
+    def type_keys(self, *codes):
+        """Ask the key bridge to type keys into the app (it accepts only Enter and U)."""
+        try:
+            tmp = INJECT_FILE + ".new"
+            with open(tmp, "w") as fh:
+                fh.write(" ".join(str(c) for c in codes) + "\n")
+            os.replace(tmp, INJECT_FILE)
+        except OSError as err:
+            runlog("could not ask the key bridge to type", codes, err)
 
     def read_log(self):
         """Pull new text the app has printed into the on-screen log tail."""
@@ -370,6 +416,8 @@ class Viewer(Gtk.Window):
             cr.move_to((aw - ext.width) / 2, oy + H * sy / 2)
             cr.show_text(self.message)
         hint = HINTS[self.mode]
+        if self.mode == "move" and sys.argv[1] == "store":
+            hint = "WASD move  |  Call/Enter = open  |  U = update  |  TAP BACK 3x = HOME"
         if self.mode == "type":
             cr.set_source_rgb(0.62, 1.0, 0.35)
         else:
