@@ -21,7 +21,7 @@
               body: (r.body || "").slice(0, 3000),
               created_at: r.created_at, assets: (r.assets || []).map(function (a) {
                 return {name: a.name, size: a.size, download_count: a.download_count,
-                        browser_download_url: a.browser_download_url};
+                        digest: a.digest || "", browser_download_url: a.browser_download_url};
               })};
     });
   }
@@ -73,16 +73,37 @@
       else if (/sha256/i.test(name)) to = sums;
       a.href = to ? to.browser_download_url : rel.html_url;
     });
+    checksum(img);
     if (!oldVersion || oldVersion === version) return;
     var verRe = new RegExp("(^|[^\\d.])(v?)" + oldVersion.replace(/\./g, "\\.") + "(?![\\d.]*\\d)", "g");
     textNodes(document.body).forEach(function (n) {
       var t = n.nodeValue, orig = t;
       if (/NEW IN/i.test(t)) return;                     // handled by notes()
       t = t.replace(verRe, function (_m, pre, v) { return pre + v + version; });
-      if (img && /img\.xz/i.test(t)) t = t.replace(/\d+(\.\d+)?\s?GB/i, human(img.size));
+      if (img && /img\.xz/i.test(t) && !/microSD/i.test(t)) t = t.replace(/\d+(\.\d+)?\s?GB/i, human(img.size));
       if (upd && /update file/i.test(t)) t = t.replace(/\d+(\.\d+)?\s?MB/i, human(upd.size));
       if (t !== orig) n.nodeValue = t;
     });
+  }
+
+  // The checksum line under the install steps. The page's own copy is fixed text from an old
+  // release, so show the real one for the latest image (GitHub reports it), with a plain label,
+  // or hide the line when it isn't known.
+  function checksum(img) {
+    var line = null;
+    document.querySelectorAll("p").forEach(function (p) {
+      if (!line && /^\s*SHA-256/.test(p.textContent)) line = p;
+    });
+    if (!line) return;
+    var hash = img && /^sha256:[0-9a-f]{64}$/.test(img.digest || "") ? img.digest.slice(7) : "";
+    if (!hash) { line.style.display = "none"; return; }
+    line.style.display = "";
+    line.textContent = "";
+    var label = document.createElement("span");
+    label.style.cssText = "display: block; color: #e9e4f5; word-break: normal; margin-bottom: 6px";
+    label.textContent = "Optional: check your download arrived intact. The SHA-256 of " + img.name + " should be:";
+    line.appendChild(label);
+    line.appendChild(document.createTextNode(hash));
   }
 
   function notes(version, body) {
