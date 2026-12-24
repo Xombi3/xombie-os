@@ -5,7 +5,7 @@
 #   keys on <pid> | off  trackpad/keys bridge for a Cardputer app window
 #   wifi-on | wifi <ssid>  (password on stdin)
 #   install <file.deb>   install a Store package     remove <package>
-#   theme [name]         haunt theme (teal, moonlight, dusk)
+#   theme [name]         haunt theme (teal, moonlight, dusk, christmas)
 #   scale <factor>       text/UI size (1, 1.25, 1.5, 1.75, 2)
 set -u
 RUN=/run/xombie
@@ -320,11 +320,11 @@ case "${1:-}" in
     apt-get remove -y "$2"
     ;;
   theme)
-    themes=(teal moonlight dusk)
+    themes=(teal moonlight dusk christmas)
     cur=$(cat /var/lib/xombie/theme 2>/dev/null || echo teal)
     next=teal
-    for i in 0 1 2; do [ "${themes[$i]}" = "$cur" ] && next=${themes[$(( (i + 1) % 3 ))]}; done
-    case "${2:-}" in teal|moonlight|dusk) next=$2 ;; esac
+    for i in 0 1 2 3; do [ "${themes[$i]}" = "$cur" ] && next=${themes[$(( (i + 1) % 4 ))]}; done
+    case "${2:-}" in teal|moonlight|dusk|christmas) next=$2 ;; esac
     echo "$next" > /var/lib/xombie/theme
     ln -sfn "/usr/share/xombie/themes/$next/wallpaper.png" /var/lib/xombie/wallpaper.png
     ;;
