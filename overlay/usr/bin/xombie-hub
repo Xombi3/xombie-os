@@ -142,6 +142,24 @@ label.meterpct { font-size: 13px; font-weight: bold; color: #eafff8; }
 .quick progressbar.meter trough, .quick progressbar.meter progress { min-height: 18px; border-radius: 9px; }
 .quick progressbar.meter trough { min-width: 190px; }
 .quicktitle { font-family: Metamorphous; font-size: 20px; color: @accent; }
+/* big text: used whenever the screen has the room (the default text size, and on a TV) */
+.quick.roomy row { padding: 9px 14px; }
+.quick.roomy row label.name { font-size: 22px; }
+.quick.roomy label.meterpct { font-size: 20px; min-width: 70px; }
+.quick.roomy progressbar.meter trough, .quick.roomy progressbar.meter progress { min-height: 20px; border-radius: 10px; }
+.quick.roomy progressbar.meter trough { min-width: 130px; }
+.quick.roomy .hintbar { font-size: 14px; padding: 6px 12px; }
+.quick.roomy .quicktitle { font-size: 26px; }
+/* the two largest text sizes leave a small screen: pack it tighter so nothing is cut off */
+.quick.tight row { padding: 6px 10px; margin: 1px 0; }
+.quick.tight progressbar.meter trough { min-width: 100px; }
+.quick.tight label.meterpct { min-width: 44px; }
+.quick.tight .quicktitle { font-size: 17px; }
+.tourcount { font-size: 13px; font-weight: bold; color: #8fc2b8; }
+.tourtitle { font-family: Metamorphous; font-size: 25px; color: @accent; text-shadow: 0 0 10px alpha(@accent,0.5); }
+.tourkeys { font-size: 19px; font-weight: bold; color: #eafff8; border: 2px solid @accent; border-radius: 12px;
+            padding: 8px 16px; background-color: alpha(#0b3b3c, 0.8); }
+.tourbody { font-size: 16px; color: #eafff8; }
 row { border-radius: 10px; padding: 8px 10px; margin: 1px 0; }
 row:selected { background-color: alpha(#15807b, 0.9); box-shadow: 0 0 12px alpha(@accent,0.5); }
 row label.name { font-size: 13px; font-weight: bold; color: #eafff8; }
@@ -168,6 +186,39 @@ def run(cmd):
 
 CLASSIC_FILE = os.path.expanduser("~/.config/xombie/classic-desktop")
 SETUP_FILE = os.path.expanduser("~/.config/xombie/setup-done")
+TOUR_FILE = os.path.expanduser("~/.config/xombie/tour-done")    # the first-boot tour was finished or skipped
+HINT_TOUR = "Enter = next  ·  A = back a step  ·  Back = skip the tour"
+# (title, the keys it teaches, what they do)
+TOUR = [
+    ("You have risen",
+     "Enter = next     Back = skip",
+     "Welcome to Xombie OS. This is a one-minute tour of the keys. Everything here works from the "
+     "keyboard, no mouse needed."),
+    ("Getting around",
+     "W  A  S  D   or the trackpad",
+     "They move the glow from tile to tile. Enter opens what is lit. So does one tap of the Call key: "
+     "the phone key, far left of the row beside the trackpad."),
+    ("Going back",
+     "Back     Back x3 inside an app",
+     "Back takes you back one page. Inside an app, tap Back three times (or hold it) to close the "
+     "app and return to the Hub."),
+    ("The quick panel",
+     "Call key, two quick taps",
+     "It works anywhere, even inside an app: volume, brightness, Wi-Fi, Bluetooth and a screenshot "
+     "button. Tap twice again to jump back to the Hub."),
+    ("Make it yours",
+     "M   then  W A S D   then  Enter",
+     "On the Hub, M picks up a tile, W A S D carries it and Enter drops it. Colors are in "
+     "Settings > Theme, and Settings > Mods adds tiles, themes and boot animations."),
+    ("Apps and updates",
+     "Store     U     Rise",
+     "The Store installs apps; press U on an installed app to update it. Settings > Rise updates "
+     "Xombie OS itself. A glowing dot on Settings means a new version is out."),
+    ("Before you switch off",
+     "Hub  >  Power  >  Shut down",
+     "Always shut down from the Power tile before flipping the switch, so the card stays healthy. "
+     "That's the tour. Press Enter to begin."),
+]
 HDMI_FILE = os.path.expanduser("~/.config/xombie/hdmi")
 HDMI_MODES = [("720p", "720p"), ("1080p", "1080p (slower)"), ("auto", "TV's choice")]
 
@@ -620,6 +671,7 @@ class Hub(Gtk.ApplicationWindow):
         self.stack.add_named(self.list_page("opts", "Settings", self.opt_activate), "opts")
         self.opt_page = None
         self.stack.add_named(self.build_wifipw(), "wifipw")
+        self.stack.add_named(self.build_tour(), "tour")
 
         self.connect("key-press-event", self.on_key)
         self.connect("delete-event", self.on_close)
@@ -861,10 +913,13 @@ class Hub(Gtk.ApplicationWindow):
             self.lists[name][2].select_row(row)
             row.grab_focus()
 
+    def page_hint(self, name):
+        return HINT_HOME if name == "home" else HINT_TOUR if name == "tour" else HINT
+
     def goto(self, name):
         self.stack.set_visible_child_name(name)
         if not self.flash_id:
-            self.hint.set_text(HINT_HOME if name == "home" else HINT)
+            self.hint.set_text(self.page_hint(name))
         if name in self.grids:
             self.grids[name][0].grab_focus()
         elif name in self.lists:
@@ -883,7 +938,7 @@ class Hub(Gtk.ApplicationWindow):
         if getattr(self, "carry", None):
             self.hint.set_text(HINT_MOVING)
         else:
-            self.hint.set_text(HINT_HOME if self.stack.get_visible_child_name() == "home" else HINT)
+            self.hint.set_text(self.page_hint(self.stack.get_visible_child_name()))
         return False
 
     def launch_cmd(self, cmd, name):
@@ -1528,6 +1583,61 @@ class Hub(Gtk.ApplicationWindow):
     def setup_needed(self):
         return not os.path.exists(SETUP_FILE)
 
+    # ------------------------------------------------------- first-boot tour ---
+    def tour_needed(self):
+        """Only on a card that has never been set up and has not seen (or skipped) the tour."""
+        return self.setup_needed() and not os.path.exists(TOUR_FILE)
+
+    def build_tour(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, valign=Gtk.Align.CENTER,
+                      margin_start=18, margin_end=18)
+        self.tour_count = label("", "tourcount", xalign=0.5)
+        self.tour_title = label("", "tourtitle", xalign=0.5)
+        self.tour_keys = label("", "tourkeys", xalign=0.5)
+        self.tour_body = label("", "tourbody", wrap=True, xalign=0.5)
+        self.tour_body.set_justify(Gtk.Justification.CENTER)
+        self.tour_body.set_max_width_chars(40)
+        keys = Gtk.Box(halign=Gtk.Align.CENTER)
+        keys.pack_start(self.tour_keys, False, False, 0)
+        for w in (self.tour_count, self.tour_title, keys, self.tour_body):
+            box.pack_start(w, False, False, 0)
+        self.tour_i = 0
+        return box
+
+    def tour_paint(self):
+        title, keys, body = TOUR[self.tour_i]
+        self.tour_count.set_text(f"TOUR  {self.tour_i + 1} / {len(TOUR)}")
+        self.tour_title.set_text(title)
+        self.tour_keys.set_text(keys)
+        self.tour_body.set_text(body)
+
+    def start_tour(self):
+        self.tour_i = 0
+        self.tour_paint()
+        self.goto("tour")
+
+    def tour_step(self, d):
+        i = self.tour_i + d
+        if i >= len(TOUR):
+            self.tour_end(False)
+        elif i >= 0:
+            self.tour_i = i
+            self.tour_paint()
+
+    def tour_end(self, skipped):
+        """Finished or skipped: either way remember it, so the tour only ever shows itself once."""
+        try:
+            os.makedirs(os.path.dirname(TOUR_FILE), exist_ok=True)
+            open(TOUR_FILE, "w").close()
+        except OSError:
+            pass
+        log("tour", "skipped" if skipped else "finished", "at step", self.tour_i + 1)
+        self.goto("home")
+        if self.setup_needed():
+            self.show_opts("setup")
+        self.flash("Tour skipped. It's in Settings > Advanced whenever you want it." if skipped
+                   else "Welcome to the horde. The tour is in Settings > Advanced if you want it again.", 6)
+
     def opts_setup(self):
         tz = os.path.realpath("/etc/localtime").split("zoneinfo/")[-1]
         wifi = self.ssid or ""
@@ -1547,7 +1657,7 @@ class Hub(Gtk.ApplicationWindow):
                  lambda: self.show_wifi("Pick your network. Back returns to setup.") or "navigated"),
                 ("2  Time zone", dict(self.ZONES).get(tz, tz), lambda: self.show_opts("zones") or "navigated"),
                 ("3  Change the password", "✓ done" if changed else "still xombie", pw),
-                ("4  Controls", "WASD move · Call/Enter open · Back x3 = home", None),
+                ("4  Learn the keys", "the one-minute tour", lambda: self.start_tour() or "navigated"),
                 ("5  Done, take me to the Hub", "", done)], \
             "Welcome to Xombie OS. A few quick things, then you're in. (Back skips for now.)"
 
@@ -1586,6 +1696,7 @@ class Hub(Gtk.ApplicationWindow):
         return [("All apps", "every program", lambda: self.show_all_apps() or "navigated"),
                 ("M5 Launcher", "classic menu",
                  lambda: self.launch_cmd(["/usr/bin/xombie-run", "launcher"], "M5 Launcher") or "navigated"),
+                ("Take the tour", "the keys in one minute", lambda: self.start_tour() or "navigated"),
                 ("First-time setup", "run it again", lambda: self.show_opts("setup") or "navigated"),
                 ("Classic desktop", "on" if classic else "off", toggle_classic),
                 ("Remote login (SSH)", "on" if ssh_on else "off", toggle_ssh),
@@ -1862,6 +1973,9 @@ class Hub(Gtk.ApplicationWindow):
     # ------------------------------------------------------------- keys ---
     def back(self):
         page = self.stack.get_visible_child_name()
+        if page == "tour":
+            self.tour_end(True)
+            return
         if page == "opts" and self.opt_page == "setup":
             self.goto("home")
             self.flash("Setup is in Settings > Advanced whenever you want it.", 5)
@@ -1906,6 +2020,9 @@ class Hub(Gtk.ApplicationWindow):
                                                                          Gdk.CursorType.BLANK_CURSOR))
 
     def activate_focus_now(self):
+        if self.stack.get_visible_child_name() == "tour":
+            self.tour_step(1)
+            return
         focus = self.get_focus()
         if isinstance(focus, Gtk.Entry):
             focus.emit("activate")
@@ -1966,6 +2083,15 @@ class Hub(Gtk.ApplicationWindow):
             return False
         page = self.stack.get_visible_child_name()
         key = event.keyval
+        if page == "tour":                                   # the tour owns every key while it is up
+            c = chr(Gdk.keyval_to_unicode(key) or 0).lower()
+            if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_Right, Gdk.KEY_Down) or c in ("d", "s", "e", " "):
+                self.tour_step(1)
+            elif key in (Gdk.KEY_Left, Gdk.KEY_Up) or c in ("a", "w"):
+                self.tour_step(-1)
+            elif key in (Gdk.KEY_Escape, Gdk.KEY_BackSpace) or c == "q":
+                self.tour_end(True)
+            return True
         focus = self.get_focus()
         if isinstance(focus, Gtk.Entry):
             if key == Gdk.KEY_Escape or (key == Gdk.KEY_Down and page in self.lists):
@@ -2033,8 +2159,16 @@ class QuickPanel(Gtk.Window):
         self.bl = backlight()
         self.vol_job = None
         self.get_style_context().add_class("quick")
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        box.set_border_width(22)
+        mon = Gdk.Display.get_default().get_monitor(0)
+        geo = mon.get_geometry() if mon else None
+        # big text needs about 460 px of height: there at the default text size (480) and on a TV,
+        # not at the two largest text sizes, where everything is already magnified
+        roomy = dock_desktop() or (geo is not None and geo.height >= 470)
+        tight = not roomy and geo is not None and geo.height < 440
+        if roomy or tight:
+            self.get_style_context().add_class("roomy" if roomy else "tight")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4 if tight else 8 if roomy else 10)
+        box.set_border_width(8 if tight else 14 if roomy else 22)
         box.pack_start(label("Quick panel", "quicktitle", xalign=0.5), False, False, 4)
         self.lb = Gtk.ListBox()
         self.lb.set_selection_mode(Gtk.SelectionMode.BROWSE)
@@ -2055,8 +2189,10 @@ class QuickPanel(Gtk.Window):
             self.lb.add(row)
             self.widgets[key] = (row, bar, val)
         box.pack_start(self.lb, True, True, 0)
-        self.hint = label("W/S pick  ·  A/D down/up  ·  Enter switch  ·  Back = close  ·  Call key twice = Hub",
+        self.hint = label("W/S pick  ·  A/D down/up  ·  Back = close" if tight else
+                          "W/S pick  ·  A/D down/up  ·  Enter switch\nBack = close  ·  Call key twice = Hub",
                           "hintbar", wrap=True, xalign=0.5)
+        self.hint.set_justify(Gtk.Justification.CENTER)
         box.pack_end(self.hint, False, False, 0)
         self.add(box)
         self.connect("key-press-event", self.on_quick_key)
@@ -2066,10 +2202,8 @@ class QuickPanel(Gtk.Window):
         except OSError:
             pass
         if dock_desktop():
-            self.set_default_size(620, 460)
+            self.set_default_size(680, 520)
         else:
-            mon = Gdk.Display.get_default().get_monitor(0)
-            geo = mon.get_geometry() if mon else None
             self.set_default_size(geo.width if geo else 480, geo.height if geo else 480)
             self.fullscreen()
         self.show_all()
@@ -2259,7 +2393,9 @@ class HubApp(Gtk.Application):
             self.win.show_all()
             self.win.goto("home")
             news = self.win.news_needed()
-            if self.win.setup_needed():
+            if self.win.tour_needed():
+                GLib.timeout_add(600, lambda: self.win.start_tour() and False)
+            elif self.win.setup_needed():
                 GLib.timeout_add(600, lambda: self.win.show_opts("setup") and False)
             elif news:
                 GLib.timeout_add(900, lambda: self.win.show_opts("news") and False)

@@ -31,6 +31,8 @@
   HackberryPi's keyboard.
 - **Mods.** Add Hub tiles, color themes and boot animations without touching the system. See
   [MODS.md](MODS.md) to make your own.
+- **A first-boot tour.** A new card opens with a one-minute tour of the keys. Skip it with Back,
+  or take it again from Settings > Advanced.
 - **Built-in toys.** Zombie, an ASCII graveyard pet that needs feeding, and the Ghost Analyzer,
   which turns the Wi-Fi signal around you into a "presence" meter.
 - **Gadget support.** An IR Remote for USB infrared blasters and a Bluetooth LE scanner, both in
