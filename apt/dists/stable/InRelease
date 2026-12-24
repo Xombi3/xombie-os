@@ -4,27 +4,27 @@ Hash: SHA512
 Architectures: arm64
 Codename: graveyard
 Components: main
-Date: Thu, 24 Dec 2026 04:59:35 +0000
+Date: Thu, 24 Dec 2026 16:45:19 +0000
 Description: Xombie OS packages for the HackberryPi Zero
 Label: Xombie OS
 Origin: Xombie OS
 Suite: stable
 MD5Sum:
- 9e5788a5a74c862300d5caa70187dab3            50993 main/binary-arm64/Packages
- 7e0a7b4d384f0a7d448a9d54c9b17677            12837 main/binary-arm64/Packages.gz
+ 76b0bdcf5315707a51d65c35c94f6844            54190 main/binary-arm64/Packages
+ af59d7ece2c1eee0cebf985e22c383ea            13566 main/binary-arm64/Packages.gz
 SHA1:
- 1fd2fcd38b9202f245f8887516abbe5524572096            50993 main/binary-arm64/Packages
- 3fe8e118a9f289a47452de187a9e7e85ac798a2b            12837 main/binary-arm64/Packages.gz
+ cc474808b4889f3296d6db7e4d8b605ee6f08c49            54190 main/binary-arm64/Packages
+ aacd67b79c15d2c91dfa78dc7d4bf3522aafc216            13566 main/binary-arm64/Packages.gz
 SHA256:
- 3eb7537ac4a5ec847c7bb96707a108c9130f7b15e6672cf8c29f9c3b34b01141            50993 main/binary-arm64/Packages
- 411357b6f9710ff6d930e5a61098228b6b6739cb78c16b9f5fb98dda8d094746            12837 main/binary-arm64/Packages.gz
+ beb56254d7089e45e57ef4137e55491d1df8e0e9758656527619a7d43494a361            54190 main/binary-arm64/Packages
+ 564fd43e1ff0b851dfc490217abbaa970265cbae864019240fd87351ba96c187            13566 main/binary-arm64/Packages.gz
 SHA512:
- c68c89c2872f9027299027208265ceb1a2c06c327b4d6b18e6695d18cf0fbd72a0635aa33af36a07bb4c4c18366cd4b35af57656011cab7bebad4482f3d27463            50993 main/binary-arm64/Packages
- 7d023f206d6390c6a0a6ab7289d28bc727c4773fa0f8500987563e752827fd53a08b3d0ab2fde4c90fbb304f6d12914b2c424d982e888de098fcf5b93fda86fc            12837 main/binary-arm64/Packages.gz
+ b02a14e6516693478429381677b88ae3345ddd0482d3495a58b382639ca1a21910f592457206b49280ccb10ba1197d6c34cf4bbf4885bb6760f5fef30dfc7585            54190 main/binary-arm64/Packages
+ efc8ac3fba9092d4db8ea99505f3dc795ce09801096e4e71e5b805cbd2f3ed2336c09337e372609d11449af83f6d61879b0e0ad7180bbf0f6f8d3515131e141a            13566 main/binary-arm64/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iHUEARYKAB0WIQQJNFiUgEe9bPu8etrdxt16WrozDwUCayymtwAKCRDdxt16Wroz
-DzzWAQD8drfb0/5uqAp2zJ4vHAQLYj5+Kdjwt35B/cMNZt6DUwD/R4IvEvqt3KMJ
-ZqQZoMu04asWWvdPvEK2bgexAoBfPgo=
-=psWm
+iHUEARYKAB0WIQQJNFiUgEe9bPu8etrdxt16WrozDwUCay1MHwAKCRDdxt16Wroz
+DzhJAQCmmwJ0+iSWPvIgGx6koKcvmMZf7eQ9pDLrKFW7jXhabgEArK4KcHMIOQv5
+v+t2PL47o1RARHhOcCxYU+bygL3vGQY=
+=emAp
 -----END PGP SIGNATURE-----
