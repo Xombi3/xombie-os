@@ -248,6 +248,8 @@ class Viewer(Gtk.Window):
             # A CardputerZero has no desktop: its apps draw on the 320x170 screen. Several of them
             # open a desktop window instead when they see one, which would hide behind this
             # window, so third-party apps don't see the desktop (Xombie's own entries still do).
+            if env.get("WAYLAND_DISPLAY"):           # kept aside for SDL games that need a window
+                env["XOMBIE_WAYLAND_DISPLAY"] = env["WAYLAND_DISPLAY"]
             for var in ("WAYLAND_DISPLAY", "DISPLAY"):
                 env.pop(var, None)
             # Retro-Zero: skip its direct-to-panel DRM path (the panel belongs to the desktop here)
@@ -579,6 +581,7 @@ class Viewer(Gtk.Window):
         except OSError:
             pass
         self.save_redirects()
+        runlog("closed", self.title_text, "drew", self.drawn, "after", int(time.time() - self.started), "s")
         subprocess.call(HELPER + ["keys", "off"])
         try:                                   # bring the Hub back to the front
             subprocess.Popen(["/usr/bin/xombie-hub-poke"], start_new_session=True)

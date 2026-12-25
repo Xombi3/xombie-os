@@ -218,8 +218,8 @@ case "${1:-}" in
         echo "-- home owner: $(stat -c '%U:%G %a' "$h" 2>/dev/null)   /run/xombie/fb size: $(stat -c %s /run/xombie/fb 2>/dev/null)"
         echo "-- xombie-shell log (last 60)"; tail -n 60 "$h/.cache/xombie-shell.log" 2>/dev/null
         echo "-- hub log (last 150 lines)"; tail -n 150 "$h/.cache/xombie-hub.log" 2>/dev/null
-        echo "-- app runner log (last 150)"; tail -n 150 "$h/.cache/xombie-run.log" 2>/dev/null
-        echo "-- app output (last 200 lines)"; tail -n 200 "$h/.cache/xombie-apps-output.log" 2>/dev/null
+        echo "-- app runner log (last 400)"; tail -n 400 "$h/.cache/xombie-run.log" 2>/dev/null
+        echo "-- app output (last 400 lines)"; tail -n 400 "$h/.cache/xombie-apps-output.log" 2>/dev/null
         echo "-- zombie app log (last 40)"; tail -n 40 "$h/.cache/xombie-zombie.log" 2>/dev/null
         echo "-- ghost analyzer log (last 40)"; tail -n 40 "$h/.cache/xombie-ghost.log" 2>/dev/null
         echo "-- rise (OTA) log (last 40)"; tail -n 40 "$h/.cache/xombie-rise.log" 2>/dev/null

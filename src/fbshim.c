@@ -16,6 +16,7 @@
 #include <linux/fb.h>
 #include <stdarg.h>
 #include <stdlib.h>
+#include <strings.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
@@ -69,8 +70,9 @@ static void note_redirect(const char *path)
     char comm[32] = "?", line[160];
     int cf = real_open("/proc/self/comm", O_RDONLY | O_CLOEXEC);
     if (cf >= 0) { ssize_t k = read(cf, comm, sizeof(comm) - 1); if (k > 0) comm[k - (comm[k-1] == '\n')] = 0; close(cf); }
-    int len = snprintf(line, sizeof(line), "%ld pid %d (%s, uid %d): %s -> Xombie app screen\n",
-                       (long)time(NULL), (int)getpid(), comm, (int)getuid(), path);
+    int len = snprintf(line, sizeof(line), "%ld pid %d (%s, uid %d): %s -> %s\n",
+                       (long)time(NULL), (int)getpid(), comm, (int)getuid(), path,
+                       strncmp(path, "SDL", 3) == 0 ? "full-screen desktop window" : "Xombie app screen");
     if (len > 0 && write(fd, line, len) < 0) { /* nothing to do */ }
     fchmod(fd, 0666);
     close(fd);
@@ -182,6 +184,21 @@ int openat64(int dirfd, const char *path, int flags, ...)
     mode_t mode = 0;
     if (flags & (O_CREAT | O_TMPFILE)) { va_list ap; va_start(ap, flags); mode = va_arg(ap, mode_t); va_end(ap); }
     return real(dirfd, fake ? fake : path, flags, mode);
+}
+
+/* Some Cardputer apps (SDL games such as Freedoom Zero) render straight to the panel with SDL's
+ * KMSDRM driver. On the HackberryPi the panel belongs to the desktop, so KMSDRM can't start there.
+ * Inside an app such a program gets a full-screen desktop window instead: xombie-run passes the
+ * desktop's address as XOMBIE_WAYLAND_DISPLAY. Runs once when each program starts. */
+__attribute__((constructor)) static void sdl_to_window(void)
+{
+    const char *drv = getenv("SDL_VIDEODRIVER");
+    if (!drv || strcasecmp(drv, "kmsdrm") != 0) return;          /* almost every program stops here */
+    const char *wl = getenv("XOMBIE_WAYLAND_DISPLAY");
+    if (!wl || !*wl || !in_app()) return;
+    setenv("WAYLAND_DISPLAY", wl, 1);
+    setenv("SDL_VIDEODRIVER", "wayland", 1);
+    note_redirect("SDL KMSDRM");                                 /* logged as "-> Xombie app screen" */
 }
 
 static FILE *fopen_common(const char *name, const char *path, const char *how)
