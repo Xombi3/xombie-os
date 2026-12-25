@@ -25,7 +25,9 @@
 #include <unistd.h>
 
 #define MAXDEV 32
-#define NAME "Xombie Keys"
+/* "tca8418" is the CardputerZero's keyboard chip: several Cardputer apps only accept a keyboard
+ * whose name contains it, so the virtual keyboard carries it too. */
+#define NAME "Xombie Keys tca8418"
 
 static volatile sig_atomic_t running = 1;
 static void on_sig(int s) { (void)s; running = 0; }

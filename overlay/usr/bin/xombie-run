@@ -42,6 +42,7 @@ APPDIR = "/usr/share/APPLaunch"
 KBD = "/dev/input/xombie-kbd"
 HELPER = ["sudo", "-n", "/usr/sbin/xombie-desktop"]
 MODE_FILE = "/run/xombie/keys-mode"
+APP_MARK = "/run/xombie/app.pid"          # "an app window is open" for helpers that lose the environment (sudo, systemd)
 INJECT_FILE = "/run/xombie/keys-inject"   # keys we ask the bridge to type (Enter and U only)
 HINTS = {"move": "WASD/trackpad move  |  Call/Enter = OK  |  TAP BACK 3x (or hold) = HOME",
          "type": "TYPING: all keys type letters  |  Alt+Space = back to WASD  |  MENU = HOME",
@@ -98,6 +99,62 @@ def runlog(*parts):
         os.makedirs(os.path.dirname(RUNLOG), exist_ok=True)
         with open(RUNLOG, "a") as fh:
             fh.write(time.strftime("%F %T ") + " ".join(str(p) for p in parts) + "\n")
+    except OSError:
+        pass
+
+
+FBSYS = "/run/xombie/fbsys"
+
+
+def write_fbsys():
+    """What an app reads from /proc/fb and /sys/class/graphics/fb0 while it runs (the shim
+    answers from here): the CardputerZero's 320x170 16-bit screen."""
+    info = {"virtual_size": "320,170", "stride": "640", "bits_per_pixel": "16", "name": "fb_st7789v",
+            "modes": "U:320x170p-0", "rotate": "0", "blank": "0", "proc_fb": "0 fb_st7789v", "drm-off": ""}
+    try:
+        os.makedirs(FBSYS, exist_ok=True)
+        for k, v in info.items():
+            path = os.path.join(FBSYS, k)
+            if not os.path.exists(path):
+                with open(path, "w") as fh:
+                    fh.write(v + ("\n" if v else ""))
+    except OSError as err:
+        runlog("could not write", FBSYS, err)
+
+
+def is_terminal_app(target):
+    """Terminal=true in the app's .desktop file: a text app that needs a real terminal."""
+    if target in ("launcher", "store"):
+        return False
+    path = os.path.join(APPDIR, "applications", os.path.basename(target))
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return any(line.strip().lower() == "terminal=true" for line in fh)
+    except OSError:
+        return False
+
+
+def run_in_terminal(title, argv):
+    """Text apps (Terminal=true) get a full-screen terminal instead of the 320x170 app screen.
+    The terminal reads the HackberryPi keyboard directly; Back and the Call key work as usual."""
+    conf = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "xombie-term-conf")
+    try:
+        os.makedirs(os.path.join(conf, "lxterminal"), exist_ok=True)
+        shutil.copy("/usr/share/xombie/term/lxterminal.conf", os.path.join(conf, "lxterminal", "lxterminal.conf"))
+    except OSError:
+        pass
+    env = dict(os.environ, XDG_CONFIG_HOME=conf)
+    pre = "/usr/lib/xombie/libxombie-fullscreen.so"
+    if os.path.exists(pre):
+        env["LD_PRELOAD"] = (pre + " " + env.get("LD_PRELOAD", "")).strip()
+    inner = ("cd /usr/share/APPLaunch 2>/dev/null; " + " ".join(shlex.quote(a) for a in argv) +
+             '; echo; read -n1 -rsp "' + title.replace('"', "") + ' closed. Press any key to go back to the Hub"')
+    runlog("terminal app", title, "argv", " ".join(argv))
+    rc = subprocess.call(["lxterminal", "--no-remote", "-t", title, "-e", "env", "-u", "LD_PRELOAD",
+                          "bash", "-c", inner], env=env)
+    runlog("terminal app closed", title, "rc", rc)
+    try:
+        subprocess.Popen(["/usr/bin/xombie-hub-poke"], start_new_session=True)
     except OSError:
         pass
 
@@ -183,8 +240,19 @@ class Viewer(Gtk.Window):
                    APPLAUNCH_LINUX_FBDEV_DEVICE="/dev/fb_lcd", APPLAUNCH_LINUX_KEYBOARD_DEVICE=KBD,
                    RJ_FB_DEVICE=FB, RJ_KEYBOARD_DEVICE=KBD, RJ_GPIO_BACKEND="evdev",
                    RJ_FRAME_MIRROR="0", RJ_CARDPUTER_FRAME_ENABLED="0",
+                   # apps with the real screen device compiled in get sent to our buffer too
+                   XOMBIE_FB_ALSO="/dev/fb0:/dev/fb1",
                    PYTHONUNBUFFERED="1", TERM="dumb")
         env["PATH"] = env.get("PATH", "/usr/bin:/bin") + ":/usr/sbin:/sbin"
+        if not self.own_app():
+            # A CardputerZero has no desktop: its apps draw on the 320x170 screen. Several of them
+            # open a desktop window instead when they see one, which would hide behind this
+            # window, so third-party apps don't see the desktop (Xombie's own entries still do).
+            for var in ("WAYLAND_DISPLAY", "DISPLAY"):
+                env.pop(var, None)
+            # Retro-Zero: skip its direct-to-panel DRM path (the panel belongs to the desktop here)
+            env["CP0_DRM_DISABLE_FILE"] = FBSYS + "/drm-off"
+        write_fbsys()
         # capture the app's own output so a non-graphical or failing app is never a silent hang
         try:
             self.logf = open(APPLOG, "wb", buffering=0)          # truncate, then the app appends
@@ -192,6 +260,16 @@ class Viewer(Gtk.Window):
             self.logf = open(APPLOG, "ab", buffering=0)
         except OSError:
             self.logf = None
+        try:
+            with open(APP_MARK + ".new", "w") as fh:
+                fh.write(f"{os.getpid()}\n")
+            os.replace(APP_MARK + ".new", APP_MARK)
+        except OSError as err:
+            runlog("could not write", APP_MARK, err)
+        try:
+            os.remove("/run/xombie/fb-redirect.log")         # a fresh note of who drew where, per app
+        except OSError:
+            pass
         try:
             self.child = subprocess.Popen(
                 self.argv, cwd=APPDIR, env=env, start_new_session=True,
@@ -460,6 +538,20 @@ class Viewer(Gtk.Window):
             cr.move_to(16, 90)
             cr.show_text("(no output yet)")
 
+    def own_app(self):
+        """Xombie's own entries in the app list (browser, desktop, theme...) need the desktop."""
+        exe = os.path.basename(self.argv[0]) if self.argv else ""
+        return exe.startswith(("xombie-", "ghost-web", "M5CardputerZero-"))
+
+    def save_redirects(self):
+        """Keep the screen-redirect notes with the app's output, so the logs say which screen it used."""
+        try:
+            notes = open("/run/xombie/fb-redirect.log").read().splitlines()
+        except OSError:
+            notes = []
+        outlog([f"[{self.title_text}] screen: {n.split(' ', 1)[-1]}" for n in notes[-8:]] or
+               [f"[{self.title_text}] screen: used the Cardputer screen setting (no /dev/fb0 redirect needed)"])
+
     def quit(self, *_):
         if not self.closing:
             self.destroy()
@@ -481,6 +573,12 @@ class Viewer(Gtk.Window):
                 self.logf.close()
             except OSError:
                 pass
+        try:
+            if open(APP_MARK).read().strip() == str(os.getpid()):
+                os.remove(APP_MARK)
+        except OSError:
+            pass
+        self.save_redirects()
         subprocess.call(HELPER + ["keys", "off"])
         try:                                   # bring the Hub back to the front
             subprocess.Popen(["/usr/bin/xombie-hub-poke"], start_new_session=True)
@@ -536,8 +634,12 @@ def main():
         return
     try:
         title, argv = resolve(sys.argv[1])
-        if not os.path.exists(argv[0]) and not shutil.which(argv[0]):
+        exe = argv[0] if os.path.isabs(argv[0]) or "/" not in argv[0] else os.path.join(APPDIR, argv[0])
+        if not os.path.exists(exe) and not shutil.which(argv[0]):
             raise FileNotFoundError(f"program not found: {argv[0]}")
+        if is_terminal_app(sys.argv[1]):
+            run_in_terminal(title, argv)
+            return
         Viewer(title, argv).show_all()
     except Exception as err:  # noqa: BLE001
         runlog("FAILED to start", sys.argv[1], repr(err))

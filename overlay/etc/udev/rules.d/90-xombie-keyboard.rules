@@ -1,2 +1,4 @@
 # Xombie OS: the launcher reads the merged "Xombie Keys" device (see xombie-keys.service).
-SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Xombie Keys", SYMLINK+="input/xombie-kbd", MODE="0660", GROUP="input"
+# Cardputer apps look for the CardputerZero's own keyboard under two fixed names; while an app runs
+# those names lead to the Xombie Keys device too (the HackberryPi has no such keyboard of its own).
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Xombie Keys*", SYMLINK+="input/xombie-kbd input/cardputer-zero-internal input/by-path/platform-3f804000.i2c-event", MODE="0660", GROUP="input"
