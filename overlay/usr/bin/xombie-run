@@ -45,8 +45,21 @@ MODE_FILE = "/run/xombie/keys-mode"
 APP_MARK = "/run/xombie/app.pid"          # "an app window is open" for helpers that lose the environment (sudo, systemd)
 INJECT_FILE = "/run/xombie/keys-inject"   # keys we ask the bridge to type (Enter and U only)
 HINTS = {"move": "WASD/trackpad move  |  Call/Enter = OK  |  TAP BACK 3x (or hold) = HOME",
-         "type": "TYPING: all keys type letters  |  Alt+Space = back to WASD  |  MENU = HOME",
+         "type": "Trackpad = arrows  |  Call/Enter = OK  |  BACK = back  |  HOLD BACK = HOME",
          "log":  "This app isn't drawing to the screen  |  MENU = HOME  |  T = hide log"}
+SET_FILE = "/run/xombie/keys-set"         # how this app wants its keys (read by the key bridge)
+APPKEYS_DIR = os.path.expanduser("~/.config/xombie/app-keys")   # your choice per app (quick panel > App keys)
+# Apps that use S, D or W for something and need Esc. "type" keeps letters as letters (the trackpad
+# still gives arrows, and in these apps F X Z C are up down left right). What Back sends:
+# esc = always Esc (the app has no text to delete), smart = Backspace while deleting text, else Esc.
+APP_KEYS = {
+    "zero-weather": "type back=smart",
+    "zero-news": "type back=smart",
+    "pocket-sattrack": "type back=smart",
+    "pocket-lorascan": "type back=esc",
+    "pocket-sysmon": "type back=esc",
+    "pocket-trail": "type back=esc",
+}
 FILL_FILE = os.path.expanduser("~/.config/xombie/fit")   # exists = keep the app's wide shape
 
 # How long to wait for a graphical app to draw its first frame before we assume
@@ -229,6 +242,7 @@ class Viewer(Gtk.Window):
 
     def start(self):
         subprocess.call(HELPER + ["appfix", sys.argv[1]])
+        self.set_app_keys()
         rc = subprocess.call(HELPER + ["keys", "on", str(os.getpid())])
         runlog("key bridge start rc", rc)
         for _ in range(50):
@@ -289,6 +303,23 @@ class Viewer(Gtk.Window):
         if sys.argv[1] == "store":
             GLib.timeout_add(150, self.store_watch)
         return False
+
+    def set_app_keys(self):
+        name = os.path.basename(sys.argv[1]).removesuffix(".desktop")
+        want = APP_KEYS.get(name, "move back=asis")
+        try:
+            chosen = open(os.path.join(APPKEYS_DIR, name)).read().strip()
+            if chosen in ("move", "type"):
+                want = chosen + " " + want.split(" ", 1)[1]
+        except OSError:
+            pass
+        try:
+            with open(SET_FILE + ".new", "w") as fh:
+                fh.write(want + "\n")
+            os.replace(SET_FILE + ".new", SET_FILE)
+        except OSError as err:
+            runlog("could not set the app's keys", err)
+        runlog("app keys for", name, "=", want)
 
     # ---- Store: U on the app list = update -------------------------------------------------
     # The Store only listens for U (upgrade) on an app's detail page; on the list it ignores it.

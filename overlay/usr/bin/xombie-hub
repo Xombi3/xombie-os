@@ -167,6 +167,7 @@ label.meterpct { font-size: 13px; font-weight: bold; color: #eafff8; }
 .quicktitle { font-family: Metamorphous; font-size: 20px; color: @accent; }
 /* big text: used whenever the screen has the room (the default text size, and on a TV) */
 .quick.roomy row { padding: 9px 14px; }
+.quick.roomy.seven row { padding: 5px 14px; }              /* one more line while an app is open */
 .quick.roomy row label.name { font-size: 22px; }
 .quick.roomy label.meterpct { font-size: 20px; min-width: 70px; }
 .quick.roomy progressbar.meter trough, .quick.roomy progressbar.meter progress { min-height: 20px; border-radius: 10px; }
@@ -2244,11 +2245,31 @@ class QuickPanel(Gtk.Window):
         Back   close            key 1 twice again             back to the Hub
     """
     ROWS = ("volume", "brightness", "wifi", "bluetooth", "shot", "hub")
+    TITLES = {"volume": "Volume", "brightness": "Brightness", "wifi": "Wi-Fi", "bluetooth": "Bluetooth",
+              "keys": "App keys", "shot": "Take a screenshot", "hub": "Back to the Hub"}
+
+    @staticmethod
+    def open_app():
+        """The Cardputer app that is open right now (its .desktop name), or None."""
+        try:
+            pid = int(open("/run/xombie/app.pid").read())
+            args = open(f"/proc/{pid}/cmdline", "rb").read().split(b"\0")
+        except (OSError, ValueError):
+            return None
+        for i, a in enumerate(args[:-1]):
+            if os.path.basename(a) == b"xombie-run":
+                return os.path.basename(args[i + 1].decode("utf-8", "replace")).removesuffix(".desktop") or None
+        return None
 
     def __init__(self, app):
         super().__init__(application=app, title="Xombie Quick")
         self.app = app
         self.vol, self.muted, self.wifi, self.bt = None, False, None, None
+        self.letters = False
+        self.app_name = self.open_app()
+        if self.app_name:                               # only while an app is open: how it gets W A S D
+            self.ROWS = self.ROWS[:4] + ("keys",) + self.ROWS[4:]
+            self.letters = read("/run/xombie/keys-mode", "move") == "type"
         self.bl = backlight()
         self.vol_job = None
         self.get_style_context().add_class("quick")
@@ -2260,13 +2281,16 @@ class QuickPanel(Gtk.Window):
         tight = not roomy and geo is not None and geo.height < 440
         if roomy or tight:
             self.get_style_context().add_class("roomy" if roomy else "tight")
+        if self.app_name:
+            self.get_style_context().add_class("seven")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4 if tight else 8 if roomy else 10)
         box.set_border_width(8 if tight else 14 if roomy else 22)
         box.pack_start(label("Quick panel", "quicktitle", xalign=0.5), False, False, 4)
         self.lb = Gtk.ListBox()
         self.lb.set_selection_mode(Gtk.SelectionMode.BROWSE)
         self.widgets = {}
-        for key, title in zip(self.ROWS, ("Volume", "Brightness", "Wi-Fi", "Bluetooth", "Take a screenshot", "Back to the Hub")):
+        for key in self.ROWS:
+            title = self.TITLES[key]
             row = Gtk.ListBoxRow()
             row.key = key
             h = Gtk.Box(spacing=10)
@@ -2338,6 +2362,26 @@ class QuickPanel(Gtk.Window):
         val.set_text("on the TV" if b is None or dock_desktop() else f"{b}%")
         for key, state in (("wifi", self.wifi), ("bluetooth", self.bt)):
             self.widgets[key][2].set_text("..." if state is None else ("on" if state else "off"))
+        if "keys" in self.widgets:
+            self.widgets["keys"][2].set_text("letters" if self.letters else "W A S D move")
+
+    def set_letters(self, on):
+        """Give the open app W A S D as letters or as arrows, and remember it for that app."""
+        self.letters = on
+        self.paint()
+        mode = "type" if on else "move"
+        try:
+            with open("/run/xombie/keys-set.new", "w") as fh:
+                fh.write(mode + "\n")
+            os.replace("/run/xombie/keys-set.new", "/run/xombie/keys-set")
+            d = os.path.expanduser("~/.config/xombie/app-keys")
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, self.app_name), "w") as fh:
+                fh.write(mode + "\n")
+        except OSError as err:
+            log("app keys:", err)
+        self.say("Letters stay letters in this app; the trackpad moves." if on
+                 else "W A S D move in this app.")
 
     def say(self, text):
         self.hint.set_text(text)
@@ -2379,6 +2423,8 @@ class QuickPanel(Gtk.Window):
             state = self.wifi if key == "wifi" else self.bt
             if state is not None and state != (direction > 0):
                 self.switch(key)
+        elif key == "keys":
+            self.set_letters(direction > 0)
 
     def switch(self, key):
         if key == "volume":
@@ -2400,6 +2446,8 @@ class QuickPanel(Gtk.Window):
             self.bt = not self.bt
             self.paint()
             threading.Thread(target=self.app.win.bt_toggle, daemon=True).start()
+        elif key == "keys":
+            self.set_letters(not self.letters)
         elif key == "shot":
             self.app.quick_screenshot()
         elif key == "hub":

@@ -27,3 +27,18 @@ json.dump(conf, open(tmp, "w"), indent=2)
 os.replace(tmp, p)
 print("raspyjack: 4-inch framebuffer mode enabled")
 PY
+
+# RaspyJack opens with a "Setting up" screen that waits for its background installer. Xombie keeps
+# that installer from running (see raspyjack-provision.service.d/10-xombie.conf), so the screen
+# would wait 20 minutes for nothing. Its status file says so instead, and RaspyJack goes straight
+# to its menu. If the installer is allowed again, our note is removed and the screen works as made.
+R=/root/Raspyjack; [ -d "$R" ] || R=$D
+S=$R/loot/provision/status.json
+if [ -e /etc/xombie/allow-app-provisioning ]; then
+    grep -qs '"xombie"' "$S" && rm -f "$S"
+elif [ ! -e /var/lib/raspyjack/provision.done ] && ! grep -qs '"xombie"' "$S"; then
+    mkdir -p "$R/loot/provision"
+    echo '{"overall": "done", "steps": [], "xombie": "background installer is switched off"}' > "$S"
+    echo "raspyjack: setup screen skipped, its installer is switched off"
+fi
+exit 0

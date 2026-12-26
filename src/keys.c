@@ -122,6 +122,44 @@ static void inject_tick(void)
     for (int i = 0; i < n; i++)
         if (codes[i] == KEY_ENTER || codes[i] == KEY_U) { tap(codes[i]); klog("typed key %d for the app", codes[i]); }
 }
+/* How this app wants its keys. xombie-run writes it when the app starts and the quick panel's
+ * "App keys" line changes it. Words: "move" (W A S D are arrows) or "type" (letters stay letters),
+ * and what Back sends: "back=asis" (Backspace), "back=esc" (always Esc), "back=smart" (Backspace
+ * while there is typed text to delete, otherwise Esc). */
+#define SET_FILE "/run/xombie/keys-set"
+enum { BACK_ASIS, BACK_ESC, BACK_SMART };
+static int back_mode = BACK_ASIS, back_sent, typed;
+static void set_tick(void)
+{
+    FILE *f = fopen(SET_FILE, "r");
+    if (!f) return;
+    char b[64] = "";
+    if (!fgets(b, sizeof(b), f)) b[0] = 0;
+    fclose(f);
+    unlink(SET_FILE);
+    if (strstr(b, "back=esc")) back_mode = BACK_ESC;
+    else if (strstr(b, "back=smart")) back_mode = BACK_SMART;
+    else if (strstr(b, "back=asis")) back_mode = BACK_ASIS;
+    int want = strstr(b, "type") ? 1 : strstr(b, "move") ? 0 : type_mode;
+    if (want != type_mode) { type_mode = want; typed = 0; write_mode(); }
+    klog("app keys: %s, back mode %d", type_mode ? "letters" : "WASD arrows", back_mode);
+}
+/* Which key Back becomes. Decided on the press; repeats and the release follow it. */
+static int back_code(int value)
+{
+    if (value == 1 || !back_sent)
+        back_sent = back_mode == BACK_ESC ? KEY_ESC :
+                    back_mode == BACK_SMART && typed <= 0 ? KEY_ESC : KEY_BACKSPACE;
+    int code = back_sent;
+    if (value == 0) back_sent = 0;
+    if (value >= 1) { if (code == KEY_BACKSPACE && typed > 0) typed--; else typed = 0; }
+    return code;
+}
+static int is_text_key(int c)
+{
+    return (c >= KEY_1 && c <= KEY_EQUAL) || (c >= KEY_Q && c <= KEY_RIGHTBRACE) ||
+           (c >= KEY_A && c <= KEY_GRAVE) || (c >= KEY_BACKSLASH && c <= KEY_SLASH) || c == KEY_SPACE;
+}
 static void caps_tick(void)
 {
     if (caps_down_ms && !caps_fired && now_ms() - caps_down_ms >= CAPS_HOLD_MS) {
@@ -284,6 +322,10 @@ static void handle(struct src *s, struct input_event *ev)
             }
             return;
         }
+        if (code == KEY_BACKSPACE) code = back_code(ev->value);
+        else if (code == KEY_LEFTSHIFT || code == KEY_RIGHTSHIFT || code == KEY_LEFTCTRL || code == KEY_RIGHTCTRL ||
+                 code == KEY_LEFTALT || code == KEY_RIGHTALT) ;               /* part of typing: keep the count */
+        else if (ev->value >= 1) typed = is_text_key(code) ? typed + 1 : 0;   /* Enter/arrows: a new field or page */
         emit(EV_KEY, code, ev->value);
         syn();
     } else if (ev->type == EV_REL) {
@@ -336,6 +378,7 @@ int main(int argc, char **argv)
         }
         caps_tick();
         inject_tick();
+        set_tick();
         struct pollfd p[MAXDEV];
         for (int i = 0; i < ndev; i++) { p[i].fd = devs[i].fd; p[i].events = POLLIN; p[i].revents = 0; }
         int r = poll(p, ndev, caps_tap_ms ? 40 : 100);
