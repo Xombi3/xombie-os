@@ -3,16 +3,17 @@
 The app Store is made for M5Stack's CardputerZero, and it doesn't say which apps run on a HackberryPi.
 This list does. Every app here was tried on a real device, not guessed from its description.
 
-Tested on: HackberryPi Zero, Xombie OS 3.2 and 3.3. Last updated 2026-12-28.
+Tested on: HackberryPi Zero, Xombie OS 3.2 to 3.4. Last updated 2026-12-28.
 
 "Runs" means the app opens and draws on the screen. It doesn't mean every feature was tested.
 
-## Runs (10)
+## Runs (11)
 
 Opens and shows up on the HackberryPi's screen.
 
 | App | Notes |
 |---|---|
+| AstroBox | Opens on Xombie OS 3.4 or newer. The first start needs Wi-Fi to fetch a missing library. |
 | Bruce CardputerZero | Opens to its menu. |
 | CardTube | Opens. Needs an internet connection. |
 | Clock | Opens and works. |
@@ -37,11 +38,10 @@ The app opens. Its main job needs the hardware listed.
 | LoRa Scanner | Opens, then shows "Radio problem": it only works with the CardputerZero's own LoRa add-on, not a USB one. |
 | Pwnagotchi | Opens. It is only a dashboard: it needs an existing Pwnagotchi setup and a USB Wi-Fi adapter. |
 
-## Doesn't work yet (2)
+## Doesn't work yet (1)
 
 | App | Notes |
 |---|---|
-| AstroBox | Closes at once: a camera library it uses for QR codes is missing. Looking into it. |
 | Snow | Decorates M5Stack's own launcher, which the Hub replaces. Try the Christmas Lights theme instead. |
 
 ## Tried one that isn't here?

@@ -12,6 +12,26 @@ RUN=/run/xombie
 user=$(getent passwd 1000 | cut -d: -f1)
 uctl() { [ -n "$user" ] && systemctl --machine="$user@.host" --user "$@" 2>/dev/null; }
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C
+# For the logs: what is plugged in and which driver took it (no serial numbers or addresses).
+usb_list() {
+    local d i drv n=0 root=${SYSROOT:-}
+    for d in "$root"/sys/bus/usb/devices/*; do
+        [ -f "$d/idVendor" ] || continue
+        case "${d##*/}" in usb*) continue ;; esac          # the Pi's own controller
+        drv=""
+        for i in "$d":*; do [ -e "$i/driver" ] && drv="$drv $(basename "$(readlink -f "$i/driver")")"; done
+        echo "  $(cat "$d/idVendor"):$(cat "$d/idProduct")  $(cat "$d/manufacturer" 2>/dev/null) $(cat "$d/product" 2>/dev/null)  driver:${drv:- none}"
+        n=$((n + 1))
+    done
+    [ "$n" -gt 0 ] || echo "  none"
+}
+wifi_list() {
+    local w root=${SYSROOT:-}
+    for w in "$root"/sys/class/net/*; do
+        [ -d "$w/phy80211" ] || [ -d "$w/wireless" ] || continue
+        echo "  ${w##*/}  driver: $(basename "$(readlink -f "$w/device/driver")")  state: $(cat "$w/operstate" 2>/dev/null)"
+    done
+}
 case "${1:-}" in
   session-start)
     # The Hub owns the screen now: stop the boot compositor and the hidden M5 launcher,
@@ -274,6 +294,9 @@ case "${1:-}" in
         echo "-- home owner: $(stat -c '%U:%G %a' "$h" 2>/dev/null)   /run/xombie/fb size: $(stat -c %s /run/xombie/fb 2>/dev/null)"
         echo "-- xombie-shell log (last 60)"; tail -n 60 "$h/.cache/xombie-shell.log" 2>/dev/null
         echo "-- hub log (last 150 lines)"; tail -n 150 "$h/.cache/xombie-hub.log" 2>/dev/null
+        echo "-- usb devices"; usb_list
+        echo "-- wifi adapters"; wifi_list
+        echo "-- usb messages (last 40)"; journalctl -b -k --no-pager 2>/dev/null | grep -iE " usb [0-9]|usbcore|ttyUSB|ttyACM|cfg80211|firmware" | grep -vi serialnumber | tail -n 40 | cut -c1-200
         echo "-- missing app libraries"; tail -n 150 /var/log/xombie-applibs.log 2>/dev/null
         echo "-- app runner log (last 400)"; tail -n 400 "$h/.cache/xombie-run.log" 2>/dev/null
         echo "-- app output (last 400 lines)"; tail -n 400 "$h/.cache/xombie-apps-output.log" 2>/dev/null
