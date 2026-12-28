@@ -296,8 +296,12 @@
     if (text != null) e.textContent = text;
     return e;
   }
-  fetch("https://cdn.jsdelivr.net/gh/Xombi3/xombie-os@main/docs/apps.json?h=" + Math.floor(Date.now() / 3600000))
-    .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+  function get(url) {
+    return fetch(url).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); });
+  }
+  // GitHub itself is minutes behind at most; jsDelivr can lag for hours, so it is only the backup
+  get("https://raw.githubusercontent.com/Xombi3/xombie-os/main/docs/apps.json")
+    .catch(function () { return get("https://cdn.jsdelivr.net/gh/Xombi3/xombie-os@main/docs/apps.json"); })
     .then(function (d) {
       var sec = el("section", "max-width: 1200px; margin: 0 auto; padding: 0 32px 88px; display: flex; flex-direction: column; gap: 32px");
       sec.id = "apps";
