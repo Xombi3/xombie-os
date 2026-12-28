@@ -171,6 +171,41 @@ case "${1:-}" in
     [ -n "$base" ] && [ -x "/usr/lib/xombie/app-fixes/$base" ] && "/usr/lib/xombie/app-fixes/$base" || true
     exit 0
     ;;
+  applibs)
+    # An app window found libraries missing (names like libcamera.so.0.7). Debian names a library's
+    # package after the library and its number, so work out the package and install it. Only library
+    # packages from the system's own signed sources can come of this. Exit 3 = no internet.
+    shift
+    alog=/var/log/xombie-applibs.log
+    pkgs=""
+    known() { apt-cache policy "$1" 2>/dev/null | grep -q 'Candidate: [0-9]'; }
+    find_pkgs() {
+        pkgs=""
+        for so in "$@"; do
+            [[ "$so" =~ ^lib[A-Za-z0-9_+.-]+\.so\.[0-9][0-9.]*$ ]] || continue
+            base=$(printf %s "${so%%.so.*}" | tr 'A-Z_' 'a-z-'); ver=${so##*.so.}
+            case "$base" in *[0-9]) name="$base-$ver" ;; *) name="$base$ver" ;; esac
+            for n in "$name" "${name}t64"; do
+                if known "$n"; then case " $pkgs " in *" $n "*) ;; *) pkgs="$pkgs $n" ;; esac; break; fi
+            done
+        done
+    }
+    {
+        echo "== $(date '+%F %T') wanted: $*"
+        get() { [ -n "$pkgs" ] && timeout 400 apt-get -o DPkg::Lock::Timeout=60 install -y -q --no-install-recommends --no-remove $pkgs; }
+        find_pkgs "$@"
+        if get; then rc=0
+        else                                   # unknown or outdated: refresh the package list and try once more
+            timeout 200 apt-get -o DPkg::Lock::Timeout=60 update -q
+            find_pkgs "$@"
+            if get; then rc=0
+            elif getent hosts deb.debian.org >/dev/null; then rc=1
+            else rc=3; fi
+        fi
+        echo "packages:${pkgs:- none found}  result $rc"
+    } >> "$alog" 2>&1
+    exit "$rc"
+    ;;
   appfix-all)
     for fx in /usr/lib/xombie/app-fixes/*; do [ -x "$fx" ] && "$fx" || true; done
     exit 0
@@ -218,6 +253,7 @@ case "${1:-}" in
         echo "-- home owner: $(stat -c '%U:%G %a' "$h" 2>/dev/null)   /run/xombie/fb size: $(stat -c %s /run/xombie/fb 2>/dev/null)"
         echo "-- xombie-shell log (last 60)"; tail -n 60 "$h/.cache/xombie-shell.log" 2>/dev/null
         echo "-- hub log (last 150 lines)"; tail -n 150 "$h/.cache/xombie-hub.log" 2>/dev/null
+        echo "-- missing app libraries"; tail -n 60 /var/log/xombie-applibs.log 2>/dev/null
         echo "-- app runner log (last 400)"; tail -n 400 "$h/.cache/xombie-run.log" 2>/dev/null
         echo "-- app output (last 400 lines)"; tail -n 400 "$h/.cache/xombie-apps-output.log" 2>/dev/null
         echo "-- zombie app log (last 40)"; tail -n 40 "$h/.cache/xombie-zombie.log" 2>/dev/null

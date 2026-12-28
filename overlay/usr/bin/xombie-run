@@ -22,6 +22,7 @@ import shlex
 import shutil
 import signal
 import subprocess
+import threading
 import sys
 import time
 import collections
@@ -238,7 +239,51 @@ class Viewer(Gtk.Window):
         self.connect("key-press-event", self.on_key)          # app keys go to the app through evdev
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, self.quit)
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, self.quit)
-        GLib.idle_add(self.start)
+        self.started = time.time()
+        GLib.timeout_add(100, self.prepare)                  # after the window has painted once
+
+    # ---- missing libraries -----------------------------------------------------------------
+    # Some Store apps need a library the CardputerZero has and this system doesn't, and their
+    # package forgets to say so: they would close at once. Fetch it from Debian / Raspberry Pi.
+    def missing_libs(self):
+        exe = self.argv[0]
+        exe = os.path.join(APPDIR, exe) if "/" in exe else shutil.which(exe)
+        try:
+            out = subprocess.run(["ldd", exe], capture_output=True, text=True, timeout=20).stdout
+        except (OSError, subprocess.SubprocessError, TypeError):
+            return []
+        return sorted({ln.split()[0] for ln in out.splitlines() if ln.rstrip().endswith("=> not found")})
+
+    def prepare(self):
+        missing = [] if self.own_app() or sys.argv[1] in ("launcher", "store") else self.missing_libs()
+        if not missing:
+            self.start()
+            return False
+        runlog(self.title_text, "is missing", " ".join(missing))
+        self.message = "Getting a missing piece for this app..."
+        self.area.queue_draw()
+
+        def fetch():
+            rc = subprocess.call(HELPER + ["applibs"] + missing, start_new_session=True)
+            left = self.missing_libs()
+            runlog("fetched missing libraries, rc", rc, "still missing:", " ".join(left) or "none")
+            GLib.idle_add(fetched, rc, left)
+
+        def fetched(rc, left):
+            if self.closing:
+                return False
+            if left:
+                self.message = ("No internet. Connect to Wi-Fi and try again." if rc == 3
+                                else f"Couldn't get {left[0]} for it.")
+                self.area.queue_draw()
+                GLib.timeout_add(9000, self.quit)
+                return False
+            self.message = f"Starting {self.title_text}..."
+            self.area.queue_draw()
+            self.start()
+            return False
+        threading.Thread(target=fetch, daemon=True).start()
+        return False
 
     def start(self):
         subprocess.call(HELPER + ["appfix", sys.argv[1]])
