@@ -17,6 +17,7 @@
     {"name": "Weather", "status": "runs", "note": "Opens and its keys work on Xombie OS 3.3 or newer. Trackpad moves, hold Back to go home."},
     {"name": "ADS-B Radar", "status": "hardware", "note": "Opens. Needs an RTL-SDR dongle, or another receiver's feed."},
     {"name": "FM Radio", "status": "hardware", "note": "Opens. Needs a TEA5767 tuner module, which plugs into the CardputerZero, not USB."},
+    {"name": "LoRa Scanner", "status": "hardware", "note": "Opens, then shows \"Radio problem\": it only works with the CardputerZero's own LoRa add-on, not a USB one."},
     {"name": "Pwnagotchi", "status": "hardware", "note": "Opens. It is only a dashboard: it needs an existing Pwnagotchi setup and a USB Wi-Fi adapter."},
     {"name": "AstroBox", "status": "not-yet", "note": "Closes at once: a camera library it uses for QR codes is missing. Looking into it."},
     {"name": "Snow", "status": "not-yet", "note": "Decorates M5Stack's own launcher, which the Hub replaces. Try the Christmas Lights theme instead."}

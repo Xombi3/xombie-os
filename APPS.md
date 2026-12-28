@@ -24,7 +24,7 @@ Opens and shows up on the HackberryPi's screen.
 | RaspyJack | Opens straight to its menu on Xombie OS 3.3 or newer. Its optional extra tools are not installed. |
 | Weather | Opens and its keys work on Xombie OS 3.3 or newer. Trackpad moves, hold Back to go home. |
 
-## Runs, but needs extra hardware (5)
+## Runs, but needs extra hardware (6)
 
 The app opens. Its main job needs the hardware listed.
 
@@ -34,6 +34,7 @@ The app opens. Its main job needs the hardware listed.
 | BLEShark Refresh | Opens. Needs a BLEShark Nano plugged in to flash. |
 | Controller | Opens. Needs a Bluetooth game controller. |
 | FM Radio | Opens. Needs a TEA5767 tuner module, which plugs into the CardputerZero, not USB. |
+| LoRa Scanner | Opens, then shows "Radio problem": it only works with the CardputerZero's own LoRa add-on, not a USB one. |
 | Pwnagotchi | Opens. It is only a dashboard: it needs an existing Pwnagotchi setup and a USB Wi-Fi adapter. |
 
 ## Doesn't work yet (2)
