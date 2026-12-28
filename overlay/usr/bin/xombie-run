@@ -619,7 +619,7 @@ class Viewer(Gtk.Window):
     def own_app(self):
         """Xombie's own entries in the app list (browser, desktop, theme...) need the desktop."""
         exe = os.path.basename(self.argv[0]) if self.argv else ""
-        return exe.startswith(("xombie-", "ghost-web", "M5CardputerZero-"))
+        return exe.startswith(("xombie-", "ghost-web", "M5CardputerZero-AppStore", "M5CardputerZero-APPLaunch"))
 
     def save_redirects(self):
         """Keep the screen-redirect notes with the app's output, so the logs say which screen it used."""
