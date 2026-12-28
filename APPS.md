@@ -7,7 +7,7 @@ Tested on: HackberryPi Zero, Xombie OS 3.2 and 3.3. Last updated 2026-12-28.
 
 "Runs" means the app opens and draws on the screen. It doesn't mean every feature was tested.
 
-## Runs (9)
+## Runs (10)
 
 Opens and shows up on the HackberryPi's screen.
 
@@ -15,6 +15,7 @@ Opens and shows up on the HackberryPi's screen.
 |---|---|
 | Bruce CardputerZero | Opens to its menu. |
 | CardTube | Opens. Needs an internet connection. |
+| Clock | Opens and works. |
 | Coinflip | Opens. |
 | Freedoom Zero | Fills the whole 4 inch screen. Needs Xombie OS 3.2 or newer. |
 | GhostWatch | Opens. |

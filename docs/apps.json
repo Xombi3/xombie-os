@@ -6,6 +6,7 @@
     {"name": "Bruce CardputerZero", "status": "runs", "note": "Opens to its menu."},
     {"name": "BLEShark Refresh", "status": "hardware", "note": "Opens. Needs a BLEShark Nano plugged in to flash."},
     {"name": "CardTube", "status": "runs", "note": "Opens. Needs an internet connection."},
+    {"name": "Clock", "status": "runs", "note": "Opens and works."},
     {"name": "Coinflip", "status": "runs", "note": "Opens."},
     {"name": "Controller", "status": "hardware", "note": "Opens. Needs a Bluetooth game controller."},
     {"name": "Freedoom Zero", "status": "runs", "note": "Fills the whole 4 inch screen. Needs Xombie OS 3.2 or newer."},
