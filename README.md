@@ -22,6 +22,7 @@
   twice, anywhere, even inside an app: volume, brightness, Wi-Fi, Bluetooth and a screenshot button.
 - **An app Store.** The M5Stack CardputerZero App Store runs on the HackberryPi, and anything you
   install can be pinned to the Hub.
+  See [which apps run on the HackberryPi](APPS.md).
 - **Rise.** Over-the-air updates from a signed package repository. The Hub shows a dot on Settings
   when a new version is out.
 - **Xombie Link.** Open the HackberryPi from the browser on your phone or PC: move files, type on

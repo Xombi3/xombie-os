@@ -282,3 +282,49 @@
   sec.appendChild(grid);
   after.parentNode.insertBefore(sec, after.nextSibling);
 })();
+
+/* ---- Store apps on the HackberryPi: the list in docs/apps.json, tried on a real device ---- */
+(function () {
+  var after = document.getElementById("gallery") || document.getElementById("screens");
+  if (!after || document.getElementById("apps")) return;
+  var PS = "'Press Start 2P', monospace";
+  var GROUPS = [["runs", "RUNS", "#8cff5a"], ["hardware", "RUNS, NEEDS EXTRA HARDWARE", "#ffd24a"],
+                ["not-yet", "NOT YET", "#ff7a7a"]];
+  function el(tag, css, text) {
+    var e = document.createElement(tag);
+    if (css) e.style.cssText = css;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  fetch("https://cdn.jsdelivr.net/gh/Xombi3/xombie-os@main/docs/apps.json?h=" + Math.floor(Date.now() / 3600000))
+    .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(function (d) {
+      var sec = el("section", "max-width: 1200px; margin: 0 auto; padding: 0 32px 88px; display: flex; flex-direction: column; gap: 32px");
+      sec.id = "apps";
+      sec.appendChild(el("h2", "margin: 0; font-family: " + PS + "; font-size: clamp(20px, 3.4vw, 32px); line-height: 1.4; color: #8cff5a; text-shadow: 4px 4px 0 #5b2a86", "WORKS ON HACKBERRYPI"));
+      sec.appendChild(el("p", "margin: 0; font-size: 26px; color: #e9e4f5; max-width: 760px",
+        "The Store doesn't say which apps run on a HackberryPi, so we try them on a real one. \"Runs\" means the app opens and draws on the screen, not that every feature was tested."));
+      GROUPS.forEach(function (g) {
+        var apps = d.apps.filter(function (a) { return a.status === g[0]; })
+          .sort(function (a, b) { return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1; });
+        if (!apps.length) return;
+        var box = el("div", "border: 4px solid #e9e4f5; box-shadow: 8px 8px 0 #5b2a86; background: #150f22; padding: 24px; display: flex; flex-direction: column; gap: 18px");
+        box.appendChild(el("h3", "margin: 0; font-family: " + PS + "; font-size: 14px; line-height: 1.6; font-weight: normal; color: " + g[2], g[1] + " (" + apps.length + ")"));
+        var grid = el("div", "display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px 32px");
+        apps.forEach(function (a) {
+          var item = el("div", "display: flex; flex-direction: column; gap: 2px; min-width: 0");
+          item.appendChild(el("div", "font-size: 26px; line-height: 1.2; color: " + g[2], a.name));
+          item.appendChild(el("div", "font-size: 20px; line-height: 1.25; color: #e9e4f5", a.note));
+          grid.appendChild(item);
+        });
+        box.appendChild(grid);
+        sec.appendChild(box);
+      });
+      var foot = el("p", "margin: 0; font-size: 22px; color: #e9e4f5", "Tested on " + d.tested_on + ". Updated " + d.updated + ". Tried one that isn't here? ");
+      var link = el("a", "color: #8cff5a", "Tell us how it went");
+      link.href = d.report; link.target = "_blank"; link.rel = "noopener";
+      foot.appendChild(link);
+      sec.appendChild(foot);
+      after.parentNode.insertBefore(sec, after.nextSibling);
+    }).catch(function () { /* no list, no section */ });
+})();
