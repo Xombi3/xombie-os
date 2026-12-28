@@ -50,6 +50,7 @@ HINTS = {"move": "WASD/trackpad move  |  Call/Enter = OK  |  TAP BACK 3x (or hol
          "log":  "This app isn't drawing to the screen  |  MENU = HOME  |  T = hide log"}
 SET_FILE = "/run/xombie/keys-set"         # how this app wants its keys (read by the key bridge)
 APPKEYS_DIR = os.path.expanduser("~/.config/xombie/app-keys")   # your choice per app (quick panel > App keys)
+APPLIBS = "/var/lib/xombie/applibs"      # see "applibs" in xombie-desktop
 # Apps that use S, D or W for something and need Esc. "type" keeps letters as letters (the trackpad
 # still gives arrows, and in these apps F X Z C are up down left right). What Back sends:
 # esc = always Esc (the app has no text to delete), smart = Backspace while deleting text, else Esc.
@@ -249,7 +250,8 @@ class Viewer(Gtk.Window):
         exe = self.argv[0]
         exe = os.path.join(APPDIR, exe) if "/" in exe else shutil.which(exe)
         try:
-            out = subprocess.run(["ldd", exe], capture_output=True, text=True, timeout=20).stdout
+            out = subprocess.run(["ldd", exe], capture_output=True, text=True, timeout=20,
+                                 env=dict(os.environ, LD_LIBRARY_PATH=APPLIBS)).stdout
         except (OSError, subprocess.SubprocessError, TypeError):
             return []
         return sorted({ln.split()[0] for ln in out.splitlines() if ln.rstrip().endswith("=> not found")})
@@ -264,8 +266,13 @@ class Viewer(Gtk.Window):
         self.area.queue_draw()
 
         def fetch():
-            rc = subprocess.call(HELPER + ["applibs"] + missing, start_new_session=True)
-            left = self.missing_libs()
+            left = missing
+            for _ in range(4):                       # a fetched library can need another one
+                want = left
+                rc = subprocess.call(HELPER + ["applibs"] + want, start_new_session=True)
+                left = self.missing_libs()
+                if not left or left == want or self.closing:
+                    break
             runlog("fetched missing libraries, rc", rc, "still missing:", " ".join(left) or "none")
             GLib.idle_add(fetched, rc, left)
 
@@ -304,6 +311,8 @@ class Viewer(Gtk.Window):
                    PYTHONUNBUFFERED="1", TERM="dumb")
         env["PATH"] = env.get("PATH", "/usr/bin:/bin") + ":/usr/sbin:/sbin"
         if not self.own_app():
+            if os.path.isdir(APPLIBS):               # libraries kept only for Store apps
+                env["LD_LIBRARY_PATH"] = ":".join(filter(None, [env.get("LD_LIBRARY_PATH"), APPLIBS]))
             # A CardputerZero has no desktop: its apps draw on the 320x170 screen. Several of them
             # open a desktop window instead when they see one, which would hide behind this
             # window, so third-party apps don't see the desktop (Xombie's own entries still do).

@@ -193,12 +193,33 @@ case "${1:-}" in
     {
         echo "== $(date '+%F %T') wanted: $*"
         get() { [ -n "$pkgs" ] && timeout 400 apt-get -o DPkg::Lock::Timeout=60 install -y -q --no-install-recommends --no-remove $pkgs; }
+        # The package exists but can't be installed (it wants an old companion package that is gone):
+        # keep a private copy of just its library files. Only Store apps look there (xombie-run),
+        # nothing is installed or forced on the system. apt still checks the download's signature.
+        keep_copy() {
+            [ -n "$pkgs" ] || return 1
+            local t got=1 p f; t=$(mktemp -d) || return 1; chmod 755 "$t"
+            for p in $pkgs; do
+                ( cd "$t" && timeout 200 apt-get download -q "$p" ) || continue
+                mkdir -p "$t/x"
+                for f in "$t"/*.deb; do dpkg-deb -x "$f" "$t/x"; rm -f "$f"; done
+            done
+            if [ -d "$t/x" ]; then
+                mkdir -p /var/lib/xombie/applibs
+                while IFS= read -r f; do
+                    cp -P "$f" /var/lib/xombie/applibs/ && got=0
+                done < <(find "$t/x/usr/lib" "$t/x/lib" -maxdepth 2 -name 'lib*.so.*' 2>/dev/null)
+                echo "private copy:" $(ls /var/lib/xombie/applibs)
+            fi
+            rm -rf "$t"; return $got
+        }
         find_pkgs "$@"
         if get; then rc=0
         else                                   # unknown or outdated: refresh the package list and try once more
             timeout 200 apt-get -o DPkg::Lock::Timeout=60 update -q
             find_pkgs "$@"
             if get; then rc=0
+            elif keep_copy; then rc=0
             elif getent hosts deb.debian.org >/dev/null; then rc=1
             else rc=3; fi
         fi
@@ -253,7 +274,7 @@ case "${1:-}" in
         echo "-- home owner: $(stat -c '%U:%G %a' "$h" 2>/dev/null)   /run/xombie/fb size: $(stat -c %s /run/xombie/fb 2>/dev/null)"
         echo "-- xombie-shell log (last 60)"; tail -n 60 "$h/.cache/xombie-shell.log" 2>/dev/null
         echo "-- hub log (last 150 lines)"; tail -n 150 "$h/.cache/xombie-hub.log" 2>/dev/null
-        echo "-- missing app libraries"; tail -n 60 /var/log/xombie-applibs.log 2>/dev/null
+        echo "-- missing app libraries"; tail -n 150 /var/log/xombie-applibs.log 2>/dev/null
         echo "-- app runner log (last 400)"; tail -n 400 "$h/.cache/xombie-run.log" 2>/dev/null
         echo "-- app output (last 400 lines)"; tail -n 400 "$h/.cache/xombie-apps-output.log" 2>/dev/null
         echo "-- zombie app log (last 40)"; tail -n 40 "$h/.cache/xombie-zombie.log" 2>/dev/null
