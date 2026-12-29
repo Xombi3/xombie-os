@@ -1,0 +1,86 @@
+{
+ "format": 1,
+ "mods": [
+  {
+   "id": "amber-crt",
+   "name": "Amber CRT",
+   "author": "Xombie OS",
+   "version": "1",
+   "description": "An old amber monitor left on in the crypt. Plain, dark and easy on the eyes.",
+   "tiles": [],
+   "theme": true,
+   "boot": false,
+   "file": "amber-crt-1.zip",
+   "size": 307,
+   "sha256": "c6feec08c3a4e1f0e02c36b27ebf66f39c86eab05ecbe91a009182a04334f92a",
+   "preview": "amber-crt-1.png",
+   "preview_sha256": "af0cf4a2872c7af3116b06150df93735517597ec1556f5b2381bb526f8063b9f"
+  },
+  {
+   "id": "blood-moon",
+   "name": "Blood Moon",
+   "author": "Xombie OS",
+   "version": "2",
+   "description": "A blood-red Hub with bats, a red-sky boot screen and a fortune tile.",
+   "tiles": [
+    "Fortune"
+   ],
+   "theme": true,
+   "boot": true,
+   "file": "blood-moon-2.zip",
+   "size": 8774,
+   "sha256": "b0be3ec583680a5b9213c7ace6deb5d24e0a73f4416e0160b826d9e57480a4ea",
+   "preview": "blood-moon-2.png",
+   "preview_sha256": "df8c8dbc53bf7c8a1d498c9a723c2098d5fe2f63efb7e5e0c60a7b0b2e6f6507"
+  },
+  {
+   "id": "epitaph",
+   "name": "Epitaph",
+   "author": "Xombie OS",
+   "version": "1",
+   "description": "Carve a gravestone with any name on it. It can save your stones to Documents.",
+   "tiles": [
+    "Epitaph"
+   ],
+   "theme": false,
+   "boot": false,
+   "file": "epitaph-1.zip",
+   "size": 4654,
+   "sha256": "f48856d8881a5726776d053cdfa6d82812a6b39b8d379c5ce6a8ef92d5d054f9",
+   "preview": "epitaph-1.png",
+   "preview_sha256": "e4b3aa51eea8ad27dc30e9e6ea3d83d657a228e01eec606e39a4809711e6c023"
+  },
+  {
+   "id": "frostbite",
+   "name": "Frostbite",
+   "author": "Xombie OS",
+   "version": "1",
+   "description": "An ice-blue Hub with falling snow, and a boot screen buried in it.",
+   "tiles": [],
+   "theme": true,
+   "boot": true,
+   "file": "frostbite-1.zip",
+   "size": 1874,
+   "sha256": "55853e0aa27af914b24b33abcffecebf1997f00ccc5d3d1d6016260801b733e1",
+   "preview": "frostbite-1.png",
+   "preview_sha256": "13493cdda72cd1168e7b2edd52c6ad2035b71eee9b3e7b578b8c020f82355263"
+  },
+  {
+   "id": "pumpkin-patch",
+   "name": "Pumpkin Patch",
+   "author": "Xombie OS",
+   "version": "1",
+   "description": "Halloween all year: pumpkin orange by candlelight, and a Trick or Treat tile.",
+   "tiles": [
+    "Trick or Treat"
+   ],
+   "theme": true,
+   "boot": false,
+   "file": "pumpkin-patch-1.zip",
+   "size": 8921,
+   "sha256": "3e56108cee85181d57c3d38831fa89152ac6684c6e26bba15c9050eeea84edda",
+   "preview": "pumpkin-patch-1.png",
+   "preview_sha256": "701f2310b35c3483b49ce71f2eba9cbae650eca97a98286a2115bd61bba8a4a8"
+  }
+ ]
+}
