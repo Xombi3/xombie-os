@@ -1,6 +1,6 @@
-"""Xombie OS artwork in flat silhouette style, in four haunt themes.
+"""Xombie OS artwork in flat silhouette style, in six haunt themes.
 
-For each theme (teal, moonlight, dusk, christmas) writes OUT/<theme>/:
+For each theme (teal, moonlight, dusk, christmas, witching, candles) writes OUT/<theme>/:
   graveyard, graveyard-eyes, graveyard-lightning, rising  (.png preview + .rgb565 720x720)
 and shared launcher assets in OUT/: lockscreen.png, logo_lcd.png,
 launcher_brand_logo.png, xombie_*.png icons, wallpaper.png (teal theme).
@@ -42,6 +42,16 @@ THEMES = {
                       moon=(1.0, 0.96, 0.86), maria=(0.84, 0.76, 0.60), glow=(1.0, 0.90, 0.60),
                       ink=(0.01, 0.03, 0.02), far=(0.04, 0.20, 0.11), brick=(0.24, 0.06, 0.06),
                       accent=(1.0, 0.82, 0.29), eye=(1.0, 0.15, 0.1)),
+    # Witching Hour: a violet midnight with a pale moon and orchid lettering
+    "witching": dict(top=(0.07, 0.03, 0.15), mid=(0.34, 0.18, 0.56), low=(0.17, 0.08, 0.31),
+                     moon=(0.98, 0.93, 0.80), maria=(0.80, 0.72, 0.62), glow=(0.90, 0.75, 1.0),
+                     ink=(0.03, 0.01, 0.06), far=(0.20, 0.10, 0.36), brick=(0.13, 0.07, 0.22),
+                     accent=(0.84, 0.62, 1.0), eye=(0.65, 1.0, 0.25)),
+    # Candlelight Vigil: a wine-dark chapel night lit by candle flames
+    "candles": dict(top=(0.08, 0.02, 0.03), mid=(0.42, 0.16, 0.09), low=(0.22, 0.07, 0.05),
+                    moon=(1.0, 0.87, 0.62), maria=(0.86, 0.66, 0.42), glow=(1.0, 0.68, 0.32),
+                    ink=(0.04, 0.01, 0.01), far=(0.24, 0.08, 0.06), brick=(0.17, 0.06, 0.05),
+                    accent=(1.0, 0.76, 0.46), eye=(1.0, 0.45, 0.1)),
 }
 P = THEMES["teal"]
 

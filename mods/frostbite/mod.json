@@ -1,0 +1,15 @@
+{
+  "id": "frostbite",
+  "author": "Xombie OS",
+  "name": "Frostbite",
+  "version": "1",
+  "description": "An ice-blue Hub with falling snow, and a boot screen buried in it.",
+  "theme": {
+    "accent": "#bfeaff",
+    "top": "#1b4663",
+    "middle": "#0c2438",
+    "bottom": "#040d17",
+    "decor": "snow"
+  },
+  "boot": true
+}

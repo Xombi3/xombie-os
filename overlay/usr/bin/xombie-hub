@@ -8,7 +8,9 @@ Sized for the HackberryPi panel at its default 1.5x scale (480x480 logical pixel
 every page scrolls to keep the selected item on screen at any text size.
 """
 import glob
+import cairo
 import json
+import math
 import os, re
 import shlex
 import signal
@@ -31,22 +33,42 @@ SCALE_FILE = "/var/lib/xombie/scale"
 APPLAUNCH_APPS = "/usr/share/APPLaunch/applications"
 HELPER = ["sudo", "-n", "/usr/sbin/xombie-desktop"]
 LOG = os.path.expanduser("~/.cache/xombie-hub.log")
-THEMES = [("teal", "Teal Crypt"), ("moonlight", "Moonlight"), ("dusk", "Dusk"), ("christmas", "Christmas Lights")]
+THEMES = [("teal", "Teal Crypt"), ("moonlight", "Moonlight"), ("dusk", "Dusk"), ("christmas", "Christmas Lights"),
+          ("witching", "Witching Hour"), ("candles", "Candlelight Vigil")]
 SIZES = [("1", "Small"), ("1.25", "Normal"), ("1.5", "Large"), ("2", "Huge")]
 COLS = 3
 HINT = "WASD move  ·  Call/Enter open  ·  Back = back"
 HINT_HOME = "WASD move  ·  Call/Enter open  ·  M = move tile"
 HINT_MOVING = "MOVING: WASD to carry it  ·  Enter = drop  ·  Back = put it back"
 ORDER_FILE = os.path.expanduser("~/.config/xombie/tile-order")
-ACCENTS = {"teal": "#9eff59", "moonlight": "#8fd3ff", "dusk": "#ff9d5c", "christmas": "#ffd24a"}
+ACCENTS = {"teal": "#9eff59", "moonlight": "#8fd3ff", "dusk": "#ff9d5c", "christmas": "#ffd24a",
+           "witching": "#d69eff", "candles": "#ffc275"}
 # A built-in theme may bring its own background and a few extra style rules.
-THEME_BG = {"christmas": {"top": "#0f3a20", "middle": "#08210f", "bottom": "#030d07"}}
+THEME_BG = {"christmas": {"top": "#0f3a20", "middle": "#08210f", "bottom": "#030d07"},
+            "witching": {"top": "#3b1d69", "middle": "#1c0d38", "bottom": "#0a0416"},
+            "candles": {"top": "#4a1a10", "middle": "#230b09", "bottom": "#0c0303"}}
 THEME_CSS = {"christmas": """
 button.tile { background-color: alpha(#6b1616, 0.6); border: 2px solid alpha(#a83a32, 0.85); }
 button.tile:focus { background-color: alpha(#b3211f, 0.95); }
 row:selected { background-color: alpha(#a11d1d, 0.9); }
 .tourkeys { background-color: alpha(#5a1414, 0.8); }
+""", "witching": """
+button.tile { background-color: alpha(#38206b, 0.6); border: 2px solid alpha(#7550b8, 0.7); }
+button.tile:focus { background-color: alpha(#6a35b0, 0.95); }
+row:selected { background-color: alpha(#5b2da0, 0.9); }
+.clock, .statusline { color: #d9c8f2; }
+.pagetitle, .dim, button.tile label.sub, .tourcount { color: #b7a2dc; }
+.tourkeys { background-color: alpha(#2b1554, 0.8); }
+""", "candles": """
+button.tile { background-color: alpha(#4b1c12, 0.6); border: 2px solid alpha(#96512a, 0.7); }
+button.tile:focus { background-color: alpha(#94401a, 0.95); }
+row:selected { background-color: alpha(#7f3618, 0.9); }
+.clock, .statusline { color: #ecd2b4; }
+.pagetitle, .dim, button.tile label.sub, .tourcount { color: #cfab88; }
+.tourkeys { background-color: alpha(#451a10, 0.8); }
 """}
+# The moving strip under the header that a theme can bring. Mods can name one too ("decor").
+THEME_DECOR = {"christmas": "lights", "witching": "bats", "candles": "candles"}
 LIGHT_COLORS = [(1.0, 0.23, 0.19), (0.30, 0.95, 0.35), (1.0, 0.82, 0.25), (0.30, 0.62, 1.0), (1.0, 0.45, 0.85)]
 BACKGROUND = {"top": "#0a2a2b", "middle": "#061b1c", "bottom": "#03100f"}
 MODS_DIR = os.path.expanduser("~/.local/share/xombie/mods")
@@ -68,17 +90,37 @@ def mods_on():
     return [l.strip() for l in read(MODS_ON, "").splitlines() if l.strip()]
 
 
-def lights_on(theme):
-    """The Christmas lights hang only while the built-in Christmas theme is the one in use."""
-    return theme == "christmas" and not (mods_on() and theme_mod())
+def decor_for(theme):
+    """Which moving strip the Hub wears: the theme mod's own, else the built-in theme's (None = none)."""
+    m = theme_mod() if mods_on() else None
+    return m["theme"].get("decor") if m else THEME_DECOR.get(theme)
 
 
 def hub_css(theme):
     """The whole style sheet for a theme (plus that theme's extra rules when no mod's colors are on top)."""
     css = CSS_TEMPLATE % css_colors(theme)
-    if theme in THEME_CSS and not (mods_on() and theme_mod()):
+    m = theme_mod() if mods_on() else None
+    if m:
+        css += mod_css(m["theme"])
+    elif theme in THEME_CSS:
         css += THEME_CSS[theme]
     return css
+
+
+def mix(a, b, part):
+    """Color a with some of color b in it (0..1), as #rrggbb."""
+    return "#" + "".join("%02x" % round(int(a[i:i + 2], 16) * (1 - part) + int(b[i:i + 2], 16) * part) for i in (1, 3, 5))
+
+
+def mod_css(th):
+    """Tiles, lists and small text in a theme mod's own colors, worked out from its accent and background."""
+    tile, edge, lit = (mix(th["middle"], th["accent"], p) for p in (0.14, 0.34, 0.42))
+    return (f"button.tile {{ background-color: alpha({tile}, 0.6); border: 2px solid alpha({edge}, 0.8); }}\n"
+            f"button.tile:focus {{ background-color: alpha({lit}, 0.95); border-color: {th['accent']}; }}\n"
+            f"row:selected {{ background-color: alpha({lit}, 0.9); }}\n"
+            f"entry, .tourkeys {{ background-color: {tile}; }}\n"
+            f".clock, .statusline {{ color: {mix('#f0f0f0', th['accent'], 0.25)}; }}\n"
+            f".pagetitle, .dim, button.tile label.sub, .tourcount {{ color: {mix('#b4b4b4', th['accent'], 0.4)}; }}\n")
 
 
 def css_colors(theme):
@@ -89,7 +131,7 @@ def css_colors(theme):
         return colors                            # no mods: don't spend time looking for them
     m = theme_mod()
     if m:
-        colors.update(m["theme"])
+        colors.update({k: v for k, v in m["theme"].items() if k in colors})
     return colors
 
 
@@ -650,9 +692,9 @@ class Hub(Gtk.ApplicationWindow):
         head.pack_end(right, True, True, 0)
         outer.pack_start(head, False, False, 0)
 
-        self.lights = Lights()                       # the Christmas theme's string of lights
-        outer.pack_start(self.lights, False, False, 0)
-        self.lights.set_on(lights_on(read(THEME_FILE, "teal")))
+        self.decor = Decor()                         # the theme's moving strip (lights, bats, candles, snow)
+        outer.pack_start(self.decor, False, False, 0)
+        self.decor.show_kind(decor_for(read(THEME_FILE, "teal")))
 
         self.stack = Gtk.Stack()
         self.stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
@@ -923,6 +965,11 @@ class Hub(Gtk.ApplicationWindow):
                 if right[1] >= 0.9:
                     bar.get_style_context().add_class("full")
                 h.pack_end(bar, False, False, 0)
+            elif isinstance(right, tuple) and right[0] == "image":
+                h.pack_start(Gtk.Image.new_from_file(right[1]), True, False, 0)
+                row.set_selectable(False)                # just a picture: the highlight skips it
+                row.set_activatable(False)
+                row.set_can_focus(False)
             elif right:
                 h.pack_end(label(right, "dim"), False, False, 0)
             row.add(h)
@@ -938,6 +985,8 @@ class Hub(Gtk.ApplicationWindow):
         rows = self.rows(name)
         if rows:
             row = rows[max(0, min(index, len(rows) - 1))]
+            if not row.get_selectable():
+                row = next((r for r in rows if r.get_selectable()), row)
             self.lists[name][2].select_row(row)
             row.grab_focus()
 
@@ -1049,12 +1098,13 @@ class Hub(Gtk.ApplicationWindow):
     OPT_TITLES = {"themes": "Themes", "setup": "Welcome to Xombie OS", "bluetooth": "Bluetooth", "btscan": "Bluetooth: nearby devices", "sound": "Sound",
                   "display": "Display", "time": "Date & time", "zones": "Time zone",
                   "storage": "Storage", "about": "About Xombie", "advanced": "Advanced",
-                  "link": "Xombie Link", "news": "What's new", "ir": "IR Remote", "irdev": "IR Remote", "ble": "BLE Scanner", "mods": "Xombie Mods"}
+                  "link": "Xombie Link", "news": "What's new", "ir": "IR Remote", "irdev": "IR Remote", "ble": "BLE Scanner", "mods": "Xombie Mods",
+                  "modstore": "Mod gallery", "modinfo": "Mod gallery"}
 
     def show_opts(self, page):
         self.opt_page = page
         title = self.OPT_TITLES.get(page, "Settings")
-        if page in ("bluetooth", "btscan", "storage", "about", "ir", "irdev", "ble", "mods", "themes"):
+        if page in ("bluetooth", "btscan", "storage", "about", "ir", "irdev", "ble", "mods", "themes", "modstore", "modinfo"):
             # these read the system (slow commands): fill them in off the UI thread
             self.set_rows("opts", [])
             self.lists["opts"][1].set_text("Reading...")
@@ -1306,7 +1356,7 @@ class Hub(Gtk.ApplicationWindow):
         mods = mods_installed()
         self.mods_cache = mods
         on = mods_on()
-        rows = []
+        rows = [("Mod gallery", "get more mods", lambda: self.show_opts("modstore") or "navigated")]
         if found:
             rows.append(("Import from the boot drive", f"{len(found)} file{'s' if len(found) != 1 else ''}",
                          self.import_mods))
@@ -1314,12 +1364,103 @@ class Hub(Gtk.ApplicationWindow):
             kinds = ", ".join(k for k, v in (("tiles", m["tiles"]), ("theme", m["theme"]), ("boot", m["boot"])) if v)
             rows.append((m["name"], ("on" if m["id"] in on else "off") + f"  ·  {kinds}",
                          lambda m=m: self.toggle_mod(m)))
-        note = ("Mods add Hub tiles, color themes and boot animations. Install one by copying its .zip "
-                "into a folder called xombie-mods on the boot drive (from your PC), or from Xombie Link > Mods. "
+        note = ("Mods add Hub tiles, color themes and boot animations. Get them from the gallery, or copy a .zip "
+                "into a folder called xombie-mods on the boot drive (from your PC), or use Xombie Link > Mods. "
                 "Mods with tiles run their own programs: only use mods from people you trust.")
         if not mods and not found:
             note = "No mods yet. " + note
         return rows, note
+
+    # ---- mod gallery: a signed list on Xombie's own update site (xombie-mod checks the signature)
+    @staticmethod
+    def mod_tool(*args, timeout=60):
+        try:
+            return json.loads(subprocess.run(["/usr/bin/xombie-mod", *args], capture_output=True, text=True,
+                                             timeout=timeout).stdout or "{}")
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            log("xombie-mod", args, repr(e))
+            return {"ok": False, "error": "That didn't work. Try again."}
+
+    @staticmethod
+    def mod_kinds(m):
+        return ", ".join(k for k, v in (("tiles", m["tiles"]), ("theme", m["theme"]), ("boot", m["boot"])) if v)
+
+    def opts_modstore(self):
+        r = self.mod_tool("gallery")
+        if not r.get("ok"):
+            return [("Try again", "", lambda: None)], r.get("error", "Couldn't open the gallery.")
+        self.gallery = {m["id"]: m for m in r["mods"]}
+        rows = []
+        for m in r["mods"]:
+            state = "update" if m["update"] else "installed" if m["installed"] else self.mod_kinds(m)
+            rows.append((m["name"], state, lambda m=m: self.show_mod(m["id"])))
+        return rows, "Free mods for Xombie OS. Enter shows more about one. Want yours here? See MODS.md on GitHub."
+
+    def show_mod(self, mod_id):
+        self.mod_shown = mod_id
+        self.show_opts("modinfo")
+        return "navigated"
+
+    def opts_modinfo(self):
+        m = self.gallery.get(self.mod_shown)
+        if not m:
+            return [], "That mod isn't in the gallery any more."
+        have = next((x for x in mods_installed() if x["id"] == m["id"]), None)
+        rows = []
+        pic = self.mod_tool("preview", m["id"]).get("path")
+        if pic:
+            rows.append(("", ("image", pic), None))
+        if getattr(self, "mod_busy", None) == m["id"]:
+            rows.append(("Downloading...", "", None))
+        else:
+            if not have:
+                rows.append(("Install", f"{max(1, m['size'] // 1024)} KB", lambda: self.get_mod(m)))
+            else:
+                if m["update"] or have["version"] != m["version"]:
+                    rows.append(("Update", f"{have['version']} to {m['version']}", lambda: self.get_mod(m)))
+                on = m["id"] in mods_on()
+                rows.append(("Switch off" if on else "Switch on", "on" if on else "off", lambda: self.toggle_mod(have)))
+                rows.append(("Remove", "", lambda: self.remove_mod(have)))
+        what = {"tiles": "Hub tiles", "theme": "colors", "boot": "a boot animation"}
+        adds = " and ".join(", ".join(what[k] for k in what if m[k]).rsplit(", ", 1))
+        note = f"{m['name']} {m['version']} by {m['author'] or 'unknown'}. {m['description']} Adds {adds}."
+        if m["tiles"]:
+            note += " Its tiles run their own programs."
+        return rows, note
+
+    def get_mod(self, m):
+        """Download and install (or update) off the UI thread, then show the page again."""
+        self.mod_busy = m["id"]
+
+        def work():
+            r = self.mod_tool("get", m["id"], timeout=180)
+            self.mod_busy = None
+            log("gallery", m["id"], r.get("error") or "installed")
+
+            def done():
+                self.mods_cache = None
+                if r.get("ok") and m["id"] in mods_on():         # an update to a mod that is in use
+                    new = next((x for x in mods_installed() if x["id"] == m["id"]), None)
+                    if new and new["boot"]:
+                        subprocess.call(HELPER + ["bootart", os.path.join(new["path"], "boot")])
+                    self.apply_accent(read(THEME_FILE, "teal"))
+                    self.refresh_pins(force=True)
+                if self.opt_page == "modinfo" and self.mod_shown == m["id"] \
+                        and self.stack.get_visible_child_name() == "opts":
+                    self.show_opts("modinfo")
+                self.flash(f"{m['name']} is installed. Switch it on to use it." if r.get("ok")
+                           else r.get("error", "That didn't work."), 6)
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+        return None
+
+    def remove_mod(self, m):
+        if m["id"] in mods_on():
+            self.toggle_mod(m)                                   # puts its tiles, colors and boot scene away first
+        r = self.mod_tool("remove", m["id"])
+        self.mods_cache = None
+        return f"{m['name']} removed" if r.get("ok") else r.get("error", "That didn't work.")
 
     def import_mods(self):
         try:
@@ -1350,7 +1491,7 @@ class Hub(Gtk.ApplicationWindow):
                 subprocess.call(HELPER + ["bootart", os.path.join(m["path"], "boot")])
             else:
                 # another switched-on boot mod takes over, or back to Xombie's own animation
-                other = next((x for x in self.mods_cache if x["id"] in on and x["boot"]), None)
+                other = next((x for x in (self.mods_cache or mods_installed()) if x["id"] in on and x["boot"]), None)
                 subprocess.call(HELPER + (["bootart", os.path.join(other["path"], "boot")] if other else ["bootart", "off"]))
         if m["theme"]:
             if turning_on:
@@ -1361,7 +1502,6 @@ class Hub(Gtk.ApplicationWindow):
             self.refresh_setting_tiles()
         self.mods_cache = None
         GLib.idle_add(lambda: self.refresh_pins(force=True) and False)   # the mod's tiles on/off the Hub
-        GLib.idle_add(lambda: self.show_opts("mods") and False)
         log("mod", m["id"], "on" if turning_on else "off")
         what = [w for w, v in (("tiles on the Hub", m["tiles"]), ("its colors", m["theme"]), ("its boot animation", m["boot"])) if v]
         return f"{m['name']} on: {', '.join(what)}" if turning_on else f"{m['name']} off"
@@ -1814,7 +1954,7 @@ class Hub(Gtk.ApplicationWindow):
             if m.get("theme") and m["id"] in on:
                 rows.append((m["name"], "in use  ·  mod" if active and active["id"] == m["id"] else "mod",
                              lambda m=m: self.set_theme_mod(m)))
-        note = "Pick the colors the Hub wears. More themes come from mods: Settings > Mods."
+        note = "Pick the colors the Hub wears. More come from the gallery: Settings > Mods."
         return rows, note
 
     def set_theme(self, key):
@@ -1851,7 +1991,7 @@ class Hub(Gtk.ApplicationWindow):
     def apply_accent(self, theme):
         provider = Gtk.CssProvider()
         provider.load_from_data(hub_css(theme).encode())
-        self.lights.set_on(lights_on(theme))
+        self.decor.show_kind(decor_for(theme))
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider,
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
 
@@ -2015,6 +2155,9 @@ class Hub(Gtk.ApplicationWindow):
         if page == "opts" and self.opt_page in ("btscan",):
             self.show_opts("bluetooth")
             return
+        if page == "opts" and self.opt_page in ("modstore", "modinfo"):
+            self.show_opts({"modstore": "mods", "modinfo": "modstore"}[self.opt_page])
+            return
         if page == "opts" and self.opt_page == "irdev":
             self.show_opts("ir")
             return
@@ -2171,41 +2314,60 @@ log("python loaded")
 QUICK_FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "xombie-quick.open")
 
 
-class Lights(Gtk.DrawingArea):
-    """A string of Christmas lights hung under the Hub's header. The colors walk along the string
-    every 0.7 s and every bulb glows. Hidden, with its timer stopped, in every other theme."""
-    BULBS, SWAGS, HEIGHT = 13, 4, 34
+class Decor(Gtk.DrawingArea):
+    """The moving strip under the Hub's header that some themes wear. It runs only while the Hub is
+    the window in front, so it costs nothing while an app is open; other themes hide it entirely.
+      lights   a string of bulbs, colors walking along it     bats     bats crossing a moon
+      candles  candles that flicker, gutter and relight       snow     snow falling on a drift"""
+    HEIGHT = 34
+    TICK = {"lights": 700, "bats": 110, "candles": 140, "snow": 140}          # ms per frame
+    BULBS, SWAGS = 13, 4
 
     def __init__(self):
         super().__init__()
         self.set_size_request(-1, self.HEIGHT)
         self.set_no_show_all(True)
-        self.step, self.timer = 0, None
+        self.kind, self.step, self.timer = None, 0, None
         self.connect("draw", self.on_draw)
 
-    def set_on(self, on):
-        self.set_visible(on)
-        if on and not self.timer:
-            self.timer = GLib.timeout_add(700, self.tick)
-        elif not on and self.timer:
+    def show_kind(self, kind):
+        kind = kind if kind in self.TICK else None
+        if self.timer:
             GLib.source_remove(self.timer)
             self.timer = None
+        self.kind = kind
+        self.set_visible(bool(kind))
+        if kind:
+            self.timer = GLib.timeout_add(self.TICK[kind], self.tick)
+            self.queue_draw()
 
     def tick(self):
-        self.step += 1
-        if self.get_mapped():                    # nothing to repaint while an app covers the Hub
+        top = self.get_toplevel()
+        if self.get_mapped() and isinstance(top, Gtk.Window) and top.is_active():
+            self.step += 1
             self.queue_draw()
         return True
 
+    def on_draw(self, _w, cr):
+        if self.kind:
+            getattr(self, "draw_" + self.kind)(cr, self.get_allocated_width(), self.step)
+        return False
+
+    @staticmethod
+    def glow(cr, x, y, radius, rgb, alpha):
+        g = cairo.RadialGradient(x, y, 0, x, y, radius)
+        g.add_color_stop_rgba(0, *rgb, alpha)
+        g.add_color_stop_rgba(1, *rgb, 0)
+        cr.set_source(g)
+        cr.arc(x, y, radius, 0, 2 * math.pi)
+        cr.fill()
+
     def wire_y(self, x, w):
         """Height of the wire at x: it hangs in SWAGS loops between pegs along the top."""
-        import math
         span = w / self.SWAGS
         return 3 + 9 * math.sin(math.pi * ((x % span) / span))
 
-    def on_draw(self, _w, cr):
-        import math
-        w = self.get_allocated_width()
+    def draw_lights(self, cr, w, step):
         cr.set_source_rgba(0.02, 0.05, 0.03, 0.95)       # the wire
         cr.set_line_width(1.6)
         cr.move_to(0, self.wire_y(0, w))
@@ -2215,8 +2377,8 @@ class Lights(Gtk.DrawingArea):
         for i in range(self.BULBS):
             x = w * (i + 0.5) / self.BULBS
             y = self.wire_y(x, w)
-            r, g, b = LIGHT_COLORS[(i + self.step) % len(LIGHT_COLORS)]
-            bright = 1.0 if (i + self.step) % 3 else 0.72        # every third bulb dips, then it moves on
+            r, g, b = LIGHT_COLORS[(i + step) % len(LIGHT_COLORS)]
+            bright = 1.0 if (i + step) % 3 else 0.72        # every third bulb dips, then it moves on
             cr.set_source_rgba(r, g, b, 0.30 * bright)           # glow
             cr.arc(x, y + 10, 12, 0, 2 * math.pi)
             cr.fill()
@@ -2233,7 +2395,119 @@ class Lights(Gtk.DrawingArea):
             cr.arc(-1.3, -1.6, 1.2, 0, 2 * math.pi)
             cr.fill()
             cr.restore()
-        return False
+
+    def draw_bats(self, cr, w, step):
+        h = self.HEIGHT
+        for i in range(16):                                      # stars, a few twinkling
+            x, y = (i * 97 + 31) % int(w), 3 + (i * 13) % (h - 10)
+            cr.set_source_rgba(1, 0.95, 1, 0.75 if (step // 4 + i) % 7 else 0.2)
+            cr.arc(x, y, 0.7 + (i % 3) * 0.3, 0, 2 * math.pi)
+            cr.fill()
+        mx, my = w * 0.79, h / 2                                 # the moon
+        self.glow(cr, mx, my, 17, (0.95, 0.85, 1.0), 0.75)
+        cr.set_source_rgb(0.98, 0.93, 0.80)
+        cr.arc(mx, my, 13, 0, 2 * math.pi)
+        cr.fill()
+        cr.set_source_rgba(0.72, 0.62, 0.55, 0.45)
+        for dx, dy, r in ((-4, -3, 3), (4, 4, 2.4), (3, -6, 1.5), (-5, 5, 1.6)):
+            cr.arc(mx + dx, my + dy, r, 0, 2 * math.pi)
+            cr.fill()
+        cr.set_source_rgb(0.035, 0.01, 0.07)
+        for i, (speed, y0, size, beat) in enumerate(((3.4, 12, 12.0, 0.95), (2.5, 22, 9.0, 1.15), (4.3, 16, 10.5, 0.85),
+                                                     (2.9, 24, 8.0, 1.3), (3.8, 10, 8.5, 1.05), (2.2, 18, 7.0, 1.2))):
+            span = w + 60                                        # right to left, then round again
+            x = span - ((step * speed + i * span / 6.0 + i * i * 17) % span) - 30
+            y = y0 + 3.5 * math.sin(step * 0.16 + i * 1.9)
+            self.bat(cr, x, y, size, math.sin(step * beat + i))
+
+    @staticmethod
+    def bat(cr, x, y, s, flap):
+        """One bat, wings from raised (flap 1) to lowered (-1)."""
+        tip = -0.75 * flap * s
+        cr.save()
+        cr.translate(x, y)
+        for side in (-1, 1):
+            cr.move_to(0, -0.15 * s)
+            cr.curve_to(side * 0.45 * s, tip - 0.35 * s, side * 0.9 * s, tip - 0.25 * s, side * 1.45 * s, tip)
+            cr.curve_to(side * 1.15 * s, tip + 0.12 * s, side * 1.0 * s, tip + 0.3 * s, side * 0.95 * s, tip * 0.6 + 0.45 * s)
+            cr.curve_to(side * 0.75 * s, tip * 0.5 + 0.18 * s, side * 0.55 * s, 0.1 * s, side * 0.45 * s, 0.42 * s)
+            cr.curve_to(side * 0.3 * s, 0.2 * s, side * 0.1 * s, 0.25 * s, 0, 0.4 * s)
+            cr.close_path()
+        cr.fill()
+        cr.save()
+        cr.scale(1, 1.6)
+        cr.arc(0, 0.03 * s, 0.2 * s, 0, 2 * math.pi)             # body
+        cr.restore()
+        cr.fill()
+        for side in (-1, 1):                                     # ears
+            cr.move_to(side * 0.18 * s, -0.12 * s)
+            cr.line_to(side * 0.17 * s, -0.5 * s)
+            cr.line_to(0, -0.24 * s)
+        cr.fill()
+        cr.restore()
+
+    def draw_candles(self, cr, w, step):
+        h, n = self.HEIGHT, 11
+        cr.set_source_rgba(0.05, 0.015, 0.01, 0.9)               # the ledge they stand on
+        cr.rectangle(0, h - 3, w, 3)
+        cr.fill()
+        turn, phase = divmod(step, 60)                           # every ~8 s a draught takes one of them
+        out = (turn * 7 + 3) % n if turn else -1
+        for i in range(n):
+            x = w * (i + 0.5) / n + ((i * 29) % 9 - 4)
+            tall = 8 + (i * 11) % 9
+            top = h - 3 - tall
+            half = 3.6 + (i % 3) * 0.6
+            lit = not (i == out and phase < 16)
+            # flicker: two slow waves out of step with each other, different for each candle
+            f = 0.5 + 0.3 * math.sin(step * 0.9 + i * 2.3) + 0.2 * math.sin(step * 2.1 + i * 5.1)
+            if lit:
+                self.glow(cr, x, top - 3, min(top - 3, 13 + 2 * f), (1.0, 0.62, 0.22), 0.42 + 0.2 * f)
+            g = cairo.LinearGradient(0, top, 0, h - 3)           # wax, brightest under the flame
+            a, b = ((1.0, 0.90, 0.70), (0.66, 0.46, 0.32)) if lit else ((0.62, 0.50, 0.40), (0.45, 0.32, 0.24))
+            g.add_color_stop_rgb(0, *a)
+            g.add_color_stop_rgb(1, *b)
+            cr.set_source(g)
+            cr.rectangle(x - half, top, 2 * half, tall)
+            cr.arc(x - half + 1.1, top + 3 + i % 4, 1.5, 0, 2 * math.pi)            # drips
+            cr.arc(x + half - 0.8, top + 2 + (i * 3) % 5, 1.3, 0, 2 * math.pi)
+            cr.fill()
+            cr.set_source_rgb(0.1, 0.05, 0.03)                   # wick
+            cr.rectangle(x - 0.5, top - 2.2, 1, 2.4)
+            cr.fill()
+            if lit:
+                lean, tallness = 1.5 * math.sin(step * 0.55 + i * 1.7), 7.5 + 2.5 * f
+                for scale, rgb in ((1.0, (1.0, 0.55, 0.12)), (0.62, (1.0, 0.88, 0.45))):
+                    ht, wd = tallness * scale, 2.7 * scale
+                    cr.move_to(x + lean * scale, top - 1.2 - ht)
+                    cr.curve_to(x + wd * 0.5, top - 1 - ht * 0.6, x + wd, top - 1 - ht * 0.35, x, top - 0.8)
+                    cr.curve_to(x - wd, top - 1 - ht * 0.35, x - wd * 0.5, top - 1 - ht * 0.6, x + lean * scale, top - 1.2 - ht)
+                    cr.set_source_rgb(*rgb)
+                    cr.fill()
+            else:                                                # a thread of smoke until it relights
+                cr.set_line_width(1.1)
+                cr.set_source_rgba(0.85, 0.8, 0.78, 0.55 * (1 - phase / 16.0))
+                cr.move_to(x, top - 3)
+                for k in range(1, 7):
+                    cr.line_to(x + 1.8 * math.sin(k * 1.1 + step * 0.5), top - 3 - k * 2)
+                cr.stroke()
+
+    def draw_snow(self, cr, w, step):
+        h = self.HEIGHT
+        for i in range(46):                                      # near flakes are bigger and faster
+            near = i % 3
+            y = (i * 53 % h + step * (0.7 + 0.45 * near)) % (h + 4) - 2
+            x = (i * 137 % int(w) + 5 * math.sin(step * 0.09 + i) + step * 0.35 * (near + 1)) % w
+            cr.set_source_rgba(1, 1, 1, 0.45 + 0.25 * near)
+            cr.arc(x, y, 0.8 + 0.55 * near, 0, 2 * math.pi)
+            cr.fill()
+        cr.move_to(0, h)                                         # the drift it settles on
+        for x in range(0, int(w) + 8, 8):
+            cr.line_to(x, h - 4 - 2.2 * math.sin(x * 0.045) - 1.4 * math.sin(x * 0.11 + 1))
+        cr.line_to(w, h)
+        cr.close_path()
+        cr.set_source_rgba(0.92, 0.97, 1.0, 0.92)
+        cr.fill()
 
 
 class QuickPanel(Gtk.Window):

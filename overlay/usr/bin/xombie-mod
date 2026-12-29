@@ -4,23 +4,34 @@
     xombie-mod list                 installed mods (JSON)
     xombie-mod install FILE.zip     install or update a mod from a .zip (or .xmod)
     xombie-mod remove ID            remove a mod
+    xombie-mod gallery              what the online mod gallery offers (JSON)
+    xombie-mod get ID               install or update a mod from the gallery
+    xombie-mod preview ID           fetch a gallery mod's picture, prints its path
     xombie-mod import               install every .zip/.xmod in the boot drive's xombie-mods folder
 
 A mod is a folder (zipped to share) with a mod.json; see /usr/share/doc/xombie/MODS.md.
 Mods live in ~/.local/share/xombie/mods/<id>/. Prints JSON; exit code 0 = ok.
 """
+import hashlib
 import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
+import urllib.error
+import urllib.request
 import zipfile
 
 MODS = os.path.expanduser("~/.local/share/xombie/mods")
 BOOT_IMPORT = "/boot/firmware/xombie-mods"
 MAX_BYTES = 25 * 1024 * 1024
 MAX_FILES = 400
+DECORS = ("lights", "bats", "candles", "snow")       # moving strips the Hub can draw (Settings > Theme)
+GALLERY = os.environ.get("XOMBIE_GALLERY", "https://xombi3.github.io/xombie-os/mods/")
+KEYRING = os.environ.get("XOMBIE_KEYRING", "/usr/share/keyrings/xombie-archive-keyring.gpg")
+CACHE = os.path.expanduser("~/.cache/xombie/mods")
 COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
@@ -60,6 +71,8 @@ def check(meta, root):
         colors = {k: str(th.get(k, "")) for k in ("accent", "top", "middle", "bottom")}
         if all(COLOR.match(v) for v in colors.values()):
             clean["theme"] = colors
+            if th.get("decor") in DECORS:
+                colors["decor"] = th["decor"]
         else:
             probs.append("theme needs accent, top, middle and bottom as #rrggbb colors")
     if meta.get("boot"):
@@ -90,7 +103,7 @@ def installed():
     return mods
 
 
-def install(path):
+def install(path, expect=None):
     if not zipfile.is_zipfile(path):
         return {"ok": False, "error": f"{os.path.basename(path)} isn't a .zip"}
     with zipfile.ZipFile(path) as z:
@@ -127,6 +140,8 @@ def install(path):
             clean, probs = check(meta, tmp)
             if not clean or not clean["name"] or not (clean["tiles"] or clean["theme"] or clean["boot"]):
                 return {"ok": False, "error": "; ".join(probs) or "bad mod.json"}
+            if expect and clean["id"] != expect:
+                return {"ok": False, "error": "the download is a different mod"}
             os.makedirs(MODS, exist_ok=True)
             dest = os.path.join(MODS, clean["id"])
             if os.path.exists(dest):
@@ -139,6 +154,96 @@ def install(path):
         finally:
             if tmp:
                 shutil.rmtree(tmp, ignore_errors=True)
+
+
+class GalleryError(Exception):
+    pass
+
+
+def fetch(name, limit):
+    try:
+        with urllib.request.urlopen(GALLERY + name, timeout=25) as r:
+            data = r.read(limit + 1)
+    except (OSError, ValueError) as e:
+        if isinstance(e, urllib.error.HTTPError):
+            raise GalleryError("The gallery isn't answering right now. Try again later.") from e
+        raise GalleryError("Can't reach the gallery. Is Wi-Fi connected, and is the clock right?") from e
+    if len(data) > limit:
+        raise GalleryError("The gallery sent something too big.")
+    return data
+
+
+def signed_by_xombie(data, sig):
+    """True if data carries a good signature from the key that signs Xombie's own updates.
+    Mods can run programs, so nothing from the gallery is trusted without it."""
+    with tempfile.TemporaryDirectory(prefix="xombie-gal-") as d:
+        fd, fs = os.path.join(d, "index.json"), os.path.join(d, "index.json.sig")
+        with open(fd, "wb") as f:
+            f.write(data)
+        with open(fs, "wb") as f:
+            f.write(sig)
+        for tool, args in (("gpgv", ["--keyring", KEYRING, fs, fd]), ("sqv", ["--keyring", KEYRING, fs, fd])):
+            if shutil.which(tool):
+                return subprocess.run([tool, *args], capture_output=True, timeout=60).returncode == 0
+    raise GalleryError("This system can't check signatures.")
+
+
+def gallery():
+    data = fetch("index.json", 512 * 1024)
+    if not signed_by_xombie(data, fetch("index.json.sig", 16 * 1024)):
+        raise GalleryError("The gallery's signature didn't check out, so nothing was loaded.")
+    try:
+        index = json.loads(data)
+        have = {m["id"]: m for m in installed()}
+        mods = []
+        for m in index["mods"]:
+            if slug(m["id"]) != m["id"] or not re.fullmatch(r"[a-z0-9-]+(-[0-9A-Za-z.]+)?\.zip", m["file"]):
+                continue
+            old = have.get(m["id"])
+            m["installed"] = bool(old)
+            m["update"] = bool(old) and old["version"] != m["version"]
+            mods.append(m)
+        return mods
+    except (ValueError, KeyError, TypeError) as e:
+        raise GalleryError("The gallery list can't be read. Rise may bring a newer Xombie OS that can.") from e
+
+
+def gallery_mod(mod_id):
+    m = next((m for m in gallery() if m["id"] == mod_id), None)
+    if not m:
+        raise GalleryError("That mod isn't in the gallery.")
+    return m
+
+
+def fetch_checked(name, sha256, limit):
+    data = fetch(name, limit)
+    if hashlib.sha256(data).hexdigest() != sha256:
+        raise GalleryError("The download didn't match the gallery's checksum. Try again.")
+    return data
+
+
+def get(mod_id):
+    m = gallery_mod(mod_id)
+    data = fetch_checked(m["file"], m["sha256"], MAX_BYTES)
+    with tempfile.TemporaryDirectory(prefix="xombie-gal-") as d:
+        path = os.path.join(d, "mod.zip")
+        with open(path, "wb") as f:
+            f.write(data)
+        return install(path, expect=mod_id)
+
+
+def preview(mod_id):
+    os.makedirs(CACHE, exist_ok=True)
+    m = gallery_mod(mod_id)
+    if not m.get("preview"):
+        return {"ok": False, "error": "no picture"}
+    path = os.path.join(CACHE, f"{mod_id}-{m['preview_sha256'][:12]}.png")
+    if not os.path.isfile(path):
+        data = fetch_checked(m["preview"], m["preview_sha256"], 512 * 1024)
+        with open(path + ".tmp", "wb") as f:
+            f.write(data)
+        os.replace(path + ".tmp", path)
+    return {"ok": True, "path": path}
 
 
 def main(argv):
@@ -154,6 +259,12 @@ def main(argv):
             shutil.rmtree(d)
             out({"ok": True})
         out({"ok": False, "error": "no such mod"}, 1)
+    if cmd in ("gallery", "get", "preview") and (cmd == "gallery" or len(argv) > 2):
+        try:
+            r = {"ok": True, "mods": gallery()} if cmd == "gallery" else {"get": get, "preview": preview}[cmd](argv[2])
+        except GalleryError as e:
+            r = {"ok": False, "error": str(e)}
+        out(r, 0 if r["ok"] else 1)
     if cmd == "import":
         done = []
         for f in sorted(os.listdir(BOOT_IMPORT)) if os.path.isdir(BOOT_IMPORT) else []:

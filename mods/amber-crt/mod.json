@@ -1,0 +1,13 @@
+{
+  "id": "amber-crt",
+  "author": "Xombie OS",
+  "name": "Amber CRT",
+  "version": "1",
+  "description": "An old amber monitor left on in the crypt. Plain, dark and easy on the eyes.",
+  "theme": {
+    "accent": "#ffb000",
+    "top": "#211700",
+    "middle": "#0e0a00",
+    "bottom": "#040300"
+  }
+}

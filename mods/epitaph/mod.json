@@ -1,0 +1,16 @@
+{
+  "id": "epitaph",
+  "author": "Xombie OS",
+  "name": "Epitaph",
+  "version": "1",
+  "description": "Carve a gravestone with any name on it. It can save your stones to Documents.",
+  "tiles": [
+    {
+      "name": "Epitaph",
+      "sub": "Carve a stone",
+      "icon": "icon.png",
+      "run": "python3 epitaph.py",
+      "terminal": true
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "id": "pumpkin-patch",
+  "author": "Xombie OS",
+  "name": "Pumpkin Patch",
+  "version": "1",
+  "description": "Halloween all year: pumpkin orange by candlelight, and a Trick or Treat tile.",
+  "theme": {
+    "accent": "#ff9326",
+    "top": "#3d2208",
+    "middle": "#1e1005",
+    "bottom": "#0a0502",
+    "decor": "candles"
+  },
+  "tiles": [
+    {
+      "name": "Trick or Treat",
+      "sub": "Knock knock",
+      "icon": "icon.png",
+      "run": "python3 treat.py",
+      "terminal": true
+    }
+  ]
+}
