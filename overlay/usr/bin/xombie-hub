@@ -40,6 +40,7 @@ COLS = 3
 HINT = "WASD move  ·  Call/Enter open  ·  Back = back"
 HINT_HOME = "WASD move  ·  Call/Enter open  ·  M = move tile"
 HINT_MOVING = "MOVING: WASD to carry it  ·  Enter = drop  ·  Back = put it back"
+RISE_FILE = os.path.expanduser("~/.cache/xombie/update-ready")      # the version found by the last check
 ORDER_FILE = os.path.expanduser("~/.config/xombie/tile-order")
 ACCENTS = {"teal": "#9eff59", "moonlight": "#8fd3ff", "dusk": "#ff9d5c", "christmas": "#ffd24a",
            "witching": "#d69eff", "candles": "#ffc275"}
@@ -749,7 +750,8 @@ class Hub(Gtk.ApplicationWindow):
         self.tick_clock()
         GLib.timeout_add_seconds(15, self.tick_clock)
         GLib.timeout_add_seconds(30, self.update_net)
-        GLib.timeout_add_seconds(120, self.rise_check)          # look for a Xombie update once online
+        GLib.timeout_add_seconds(75, self.rise_check)           # look for a Xombie update once online
+        GLib.idle_add(self.rise_remembered)
 
     def home_tiles(self):
         base = [
@@ -1004,6 +1006,8 @@ class Hub(Gtk.ApplicationWindow):
 
     def goto(self, name):
         self.stack.set_visible_child_name(name)
+        if name == "power" and not getattr(self, "update_ready", None):
+            self.rise_look()                       # about to switch off: is there something to install first?
         if not self.flash_id:
             self.hint.set_text(self.page_hint(name))
         if name in self.grids:
@@ -1041,21 +1045,50 @@ class Hub(Gtk.ApplicationWindow):
         self.launch_cmd(["/usr/bin/xombie-run", base], name)
 
     def rise_check(self):
+        self.rise_look()
+        GLib.timeout_add_seconds(3 * 3600, self.rise_check)
+        return False
+
+    def rise_look(self):
+        """Ask the server for a newer Xombie, in the background."""
+        if getattr(self, "rise_busy", False):
+            return
+        self.rise_busy = True
+
         def work():
+            out = ""
             try:
                 out = subprocess.run(["/usr/bin/xombie-rise", "--check"], capture_output=True,
                                      text=True, timeout=60).stdout.strip()
             except Exception as e:                          # noqa: BLE001
                 log("rise check failed", repr(e))
-                return
-            if out:
-                log("rise: update available", out)
-                GLib.idle_add(self.rise_found, out)
+
+            def done():
+                self.rise_busy = False
+                if out:
+                    log("rise: update available", out)
+                    try:
+                        os.makedirs(os.path.dirname(RISE_FILE), exist_ok=True)
+                        with open(RISE_FILE, "w") as f:
+                            f.write(out + "\n")
+                    except OSError as e:
+                        log("could not remember the update", repr(e))
+                    self.rise_found(out)
+                return False
+            GLib.idle_add(done)
         threading.Thread(target=work, daemon=True).start()
-        GLib.timeout_add_seconds(3 * 3600, self.rise_check)
+
+    def rise_remembered(self):
+        """An update found last time still counts, until it is installed: no need to wait for a new check."""
+        v = read(RISE_FILE, "")
+
+        def nums(x):
+            return ([int(n) for n in re.findall(r"\d+", x)] + [0, 0, 0])[:3]
+        if v and nums(v) > nums(read("/etc/xombie-release", "")):
+            self.rise_found(v, quiet=True)
         return False
 
-    def rise_found(self, version):
+    def rise_found(self, version, quiet=False):
         """A new Xombie is out: a glowing dot on the Settings and Rise tiles (stays until updated)."""
         first = getattr(self, "update_ready", None) != version
         self.update_ready = version
@@ -1072,7 +1105,8 @@ class Hub(Gtk.ApplicationWindow):
             if power[0].get_sensitive():                         # not already switching off
                 on = next((b.name_label.get_text() for b in power if b.is_focus()), None)
                 self.rebuild_grid("power", "Power", self.power_tiles(), on)
-            self.flash(f"Xombie {version} has risen! Settings > Rise, or Power > Update.", 12)
+            if not quiet:
+                self.flash(f"Xombie {version} has risen! Settings > Rise, or Power > Update.", 12)
         return False
 
     def power(self, action):
