@@ -346,20 +346,31 @@ class Rise(Gtk.Window):
     # flicker where it moves, and the dead twitch in red now and then.
     COLORS = {"w": (0.92, 0.92, 0.92), "r": (0.92, 0.2, 0.2), "g": (0.62, 1.0, 0.35), "d": (0.47, 0.51, 0.51),
               "k": (0.15, 0.47, 0.41), "t": (0.2, 0.41, 0.41), "f": (0.41, 0.53, 0.56), "s": (0.73, 0.78, 0.8),
-              "z": (0.67, 0.84, 0.59), "n": (0.59, 0.42, 0.26)}
+              "z": (0.67, 0.84, 0.59), "n": (0.59, 0.42, 0.26),
+              # the themes' own boot scenes use these too (same as boot_glyph in the compositor)
+              "o": (1.0, 0.59, 0.16), "y": (1.0, 0.89, 0.51), "p": (0.7, 0.47, 0.96), "v": (0.36, 0.24, 0.59),
+              "b": (0.56, 0.8, 1.0), "i": (0.23, 0.35, 0.59), "e": (0.22, 0.67, 0.31), "c": (0.5, 0.28, 0.16),
+              "m": (1.0, 0.45, 0.75)}
     JUNK = "#$%&*+=?@ABCDEFGHJKLMNPRSTUVWXYZ0123456789<>[]{}/\\|"
     CW, CH, COLS, ROWS, SCENE_ROWS = 12, 20, 60, 36, 29
 
     def load_scene(self):
-        base = "/var/lib/xombie/boot" if os.path.exists("/var/lib/xombie/boot/art.txt") else "/usr/share/xombie/boot"
+        own = "/usr/share/xombie/boot"
+        try:
+            theme = open("/var/lib/xombie/theme").read().strip()
+        except OSError:
+            theme = "teal"
+        base = next((d for d in ("/var/lib/xombie/boot", f"/usr/share/xombie/themes/{theme}/boot")
+                     if os.path.exists(f"{d}/art.txt")), own)
+        hand = base if os.path.exists(f"{base}/hand.txt") else own       # most scenes keep Xombie's hand
 
         def grid(lines):
             return [(l + " " * self.COLS)[:self.COLS] for l in (lines + [""] * self.ROWS)[:self.ROWS]]
         try:
             self.art = grid(open(f"{base}/art.txt").read().split("\n"))
             self.art_col = grid(open(f"{base}/art.col").read().split("\n"))
-            ht = open(f"{base}/hand.txt").read().split("\n")
-            hc = open(f"{base}/hand.col").read().split("\n")
+            ht = open(f"{hand}/hand.txt").read().split("\n")
+            hc = open(f"{hand}/hand.col").read().split("\n")
             n = int(ht[0].split()[1])
             self.hands = [(grid(ht[1 + k * self.ROWS:1 + (k + 1) * self.ROWS]),
                            grid(hc[1 + k * self.ROWS:1 + (k + 1) * self.ROWS])) for k in range(n)]
@@ -367,6 +378,16 @@ class Rise(Gtk.Window):
             log(f"no boot art: {e!r}")
             self.art = self.art_col = [" " * self.COLS] * self.ROWS
             self.hands = []
+        self.sky, self.sky_every = [], 1                                 # the scene's moving layer, if it has one
+        try:
+            st, sc = (open(f"{base}/sky.{x}").read().split("\n") for x in ("txt", "col"))
+            n, self.sky_every = int(st[0].split()[1]), max(1, int(st[0].split()[3]))
+            for k in range(n):
+                t, c = (grid(g[1 + k * self.ROWS:1 + (k + 1) * self.ROWS]) for g in (st, sc))
+                self.sky.append([(r, q, t[r][q], c[r][q]) for r in range(self.SCENE_ROWS)
+                                 for q in range(self.COLS) if t[r][q] != " "])
+        except (OSError, ValueError, IndexError):
+            self.sky = []
         self.hand_cells = sorted({(r, q) for t, _c in self.hands for r in range(self.SCENE_ROWS)
                                   for q in range(self.COLS) if t[r][q] != " "})
         self.scene_cells = [(r, q) for r in range(self.SCENE_ROWS) for q in range(self.COLS)
@@ -466,6 +487,15 @@ class Rise(Gtk.Window):
             cr.set_source_surface(self.hand_surface(self.hf), 0, 0)
             cr.paint()
         self.glyph_font(cr)
+        if self.sky:                                   # the theme's bats, snow or flames, behind the hand
+            hand = self.hands[self.hf][0] if self.hands else self.art
+            for r, q, ch, col in self.sky[int(self.phase / 0.06 / self.sky_every / 2) % len(self.sky)]:
+                if not self.hands or hand[r][q] == " ":
+                    cr.set_source_rgb(0.012, 0.03, 0.035)
+                    cr.rectangle(q * self.CW, r * self.CH, self.CW, self.CH)
+                    cr.fill()
+                    if col != "x":
+                        self.glyph(cr, r, q, ch, col)
         for (r, q) in self.flick:                      # the hand flickers in as scrambled glyphs
             cr.set_source_rgb(0.012, 0.03, 0.035)
             cr.rectangle(q * self.CW, r * self.CH, self.CW, self.CH)
@@ -477,7 +507,10 @@ class Rise(Gtk.Window):
             cr.fill()
             self.glyph(cr, r, q, random.choice(self.JUNK), "r")
 
-        # title, top right over the sky
+        # title, top right over the sky (on a dark patch: a theme may have a moon up there)
+        cr.set_source_rgba(0.012, 0.03, 0.035, 0.8)
+        cr.rectangle(500, 0, 220, 98)
+        cr.fill()
         cr.set_source_rgb(*self.COLORS["g"])
         self.font(cr, "Creepster", 58)
         e = cr.text_extents("RISE")

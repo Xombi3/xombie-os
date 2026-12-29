@@ -1,0 +1,1297 @@
+FRAMES 36 EVERY 4
+        *                                            ,      
+ O                  .O                   O                  
+   , O       O   O       O       O   O    .  O       O   O  
+         O                   O                   O          
+           *     .                                          
+           ,                                                
+                                                            
+    o     o                                                 
+   o         o     o                o  o  o  o  o  o  o     
+  o          o            o    o        .                   
+            o o o   o            oo                     .   
+         o o   o     o   o      oo                          
+           o       o o     o                ,               
+                                                         *  
+ o   o   o   o   o   o   o                                  
+                                                            
+                                                            
+                                                            
+                                                            
+      .                                                     
+                              *                             
+             '                                              
+                                                ,           
+                                       *                    
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+  ,                     .                                   
+ O      *          ' O                   O                  
+     O       O   O  .    O       O   O       O       O   O  
+    ,    O                   O             .     O          
+                                                            
+           *     .                                          
+            ,                                               
+    o     o                                                 
+   o         o     o                o  o  o  o  o  o  o     
+  o          o            o    o               ,            
+            o o o   o            oo                         
+         o o   o     o   o      oo                     '.   
+           o       o o     o                                
+                                            ,               
+ o   o   o   o   o   o   o                               *  
+                                                            
+                                                            
+    *                                                       
+                               .                            
+                                                            
+      .                                                     
+                                                            
+                                                            
+     '                           '              ,           
+                                      .                     
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+     ,                                                      
+ O                   O                   O                  
+     O       O   O '     O       O   O       O       O   O  
+         O         .         O                   O          
+    ,                                      .                
+                                                            
+                .                                           
+    o     o ,                                               
+   o         o     o                o  o  o  o  o  o  o     
+  o          o            o    o                            
+            o o o   o            oo                         
+         o o   o     o   o      oo      .                   
+           o       o o     o                          '.    
+   '                                                        
+ o   o   o   o   o   o   o                  ,               
+                                                        *   
+                                                            
+  '                                                         
+                                                            
+                      '        .                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                '                           
+                                      .                     
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+ O                   O                   O                  
+  ,  O       O   O      .O       O   O       O       O   O  
+         O          '        O                   O    ,     
+                   .                                        
+    ,                                      .                
+                                                            
+    o     o     .                                           
+   o         o     o                o  o  o  o  o  o  o     
+  o          o            o    o                            
+            o o o   o            oo                         
+         o o   o     o   o      oo             ,            
+           o       o o     o                                
+                                                      '     
+ o   o   o   o   o   o   o                                  
+                                             ,              
+             *                                          *   
+                                                            
+                                                            
+                      ,                                     
+                      '        .                            
+                                                            
+                                                            
+                               *                            
+                                                            
+    '                           '                           
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                 '                                     .    
+ O                   O                   O                  
+     O       O   O       O       O   O       O       O   O  
+ ,       O             .     O                   O          
+         *          '                                 ,     
+                   .                                        
+                                                            
+    o     o                                                 
+   o         o     o                o  o  o  o  o  o  o     
+  o          o            o    o                            
+            o o o   o            oo                         
+         o o   o     o   o      oo                          
+           o       o o     o                                
+                                                            
+ o   o   o   o   o   o   o                            '.    
+                 , *                                        
+                                             ,              
+                                                        *   
+                                                            
+                                                            
+   *                  ,                                     
+                     '                                      
+                                                            
+     .                                                      
+                              *                             
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+            .                 .                       .     
+ O                   O                   O                  
+     O       O   O       O       O   O       O       O   O  
+      ,  O                   O                   O          
+ ,                     .                                    
+         *          '                                 ,     
+                    .                                       
+    o     o                                                 
+   o         o     o                o  o  o  o  o  o  o     
+  o          o            o    o                            
+            o o o   o            oo                         
+         o o   o     o   o      oo                          
+           o       o o     o                                
+                                                            
+ o   o   o   o   o   o   o               .                  
+       ,                       *                       '.   
+                                                            
+                                                            
+                                                         *  
+                                                            
+   '                                                        
+                       ,                                    
+                              .                             
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                              *                             
+ O          .        O        .          O                  
+     O       O   O       O       O   O       O       O . O  
+         O                   O                   O          
+      ,                                                     
+ ,                     .                                    
+        *          '                                 ,      
+    o     o         .                                       
+   o         o     o                o  o  o  o  o  o  o     
+  o          o            o    o                            
+            o o o   o            oo                         
+         o o   o     o   o      oo                          
+           o       o o     o                                
+             *                                              
+ o   o   o   o   o   o   o                                  
+                                        .                   
+                                                       '.   
+  '              , *                                        
+                    '                       ,               
+                      *                                  *  
+                                                            
+  '                                                         
+    *                                                       
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+          '      *                                          
+ O                   O        *          O                  
+     O       O   O       O       O   O       O       O.  O  
+         O        '          O                   O      .   
+                                                            
+      ,                                                     
+  ,                     .                                   
+    o   * o                                                 
+   o         o     o                o  o  o  o  o  o  o     
+  o          o            o    o           .                
+            o o o   o            oo                         
+         o o   o     o   o      oo                          
+           o       o o     o                                
+                                                            
+ o   o   o   o   o   o   o                                  
+                                               ,            
+                                        .                   
+       ,                       *                       '.   
+                  , *                                       
+                    '                                       
+              *       *                                     
+                                                            
+                                                            
+    *                                                       
+                               .                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+ O        '          O                   O                  
+     O       O   O       O       O   O       O       O   O  
+         O .                 O                   O   .      
+                  '                                     .   
+                                                            
+     ,                                                      
+    o     o             .                                   
+   o    *    o     o                o  o  o  o  o  o ,o     
+  o          o            o    o                            
+            o o o   o            oo        .                
+         o o   o     o   o      oo                          
+           o       o o     o                                
+                                                            
+ o   o   o   o   o   o   o                                  
+                                                            
+                                               ,            
+                                        .                   
+      ,                   *   *                       '.    
+                  , *                                       
+                    '                       ,               
+             *       *                                      
+                                                            
+  '                                                         
+   *                                                        
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+   *                                                        
+ O                   O                 * O                  
+     O       O   O       O       O   O       O       O   O  
+         O                   O *                 O          
+           .                 .                       .      
+                  '                                     .   
+                                                            
+    o     o                                                 
+   o         o     o    .           o  o  o  o  o  o  o     
+  o          o            o    o                      ,     
+            o o o   o            oo                         
+         o o   o     o   o      oo         .                
+           o       o o     o                                
+                                                            
+ o   o   o   o   o   o   o                                  
+                                                            
+            *                                               
+                                                            
+                                         .                  
+      ,                   *   *                       '.    
+   '              , *                                       
+                     '                       ,              
+                                                            
+                                                            
+   '                                                        
+   *                                                        
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                      .     
+ O                   O                   O                  
+     O       O   O       O       O   O *     O       O   O  
+         O      *            O                   O         .
+                               *                            
+           .                 .                       .      
+                 '                                     .    
+    o     o                                                 
+   o         o     o                o  o  o  o  o  o  o     
+  o          o            o    o                            
+            o o o   o            oo                   ,     
+         o o   o     o   o      oo                          
+           o       o o     o                                
+                                                            
+ o   o   o   o   o   o   o                                  
+                                                            
+                                                            
+                                                            
+                                              ,             
+                        *                                   
+      ,                   *   *                       '.    
+  '              , *                                        
+                                             ,              
+                                                        *   
+                                                            
+   '                                                        
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                               *                            
+ O                   O                   O                  
+   * O       O   O       O       O   O       O       O   O  
+         O                   O          *        O          
+         '      *                                          .
+                               *                            
+            .                 .                       .     
+    o     o      '                                          
+   o         o     o                o  o  o  o  o  o  o     
+  o          o            o    o                            
+            o o o   o            oo                         
+         o o   o     o   o      oo                          
+           o       o o     o                                
+   ,                                                        
+ o   o   o   o   o   o   o                                  
+                 .                                          
+           ,                                                
+                                                            
+                                                            
+                                                            
+                        *                .                  
+       ,                   *                           '    
+                                                            
+                                                            
+                                                         *  
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+       '               '                                    
+ O                   O         *         O                  
+     O       O   O       O       O   O   *   O       O.  O  
+  *      O                   O                   O          
+                                        *                   
+         '      *                                          .
+                              *                             
+    o     o .                 .                             
+   o         o   ' o                o  o  o  o  o  o  o     
+  o          o            o    o                            
+            o o o   o            oo                         
+         o o   o     o   o      oo                          
+           o       o o     o                                
+                                                            
+ o   o   o   o   o   o   o                                  
+                                                            
+           *                                                
+           ,                                                
+                                                            
+                                                            
+                                              ,             
+                       *                .                   
+                                                            
+  '                                                         
+                                                            
+                                                         *  
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+ O     '             O                   O                  
+     O       O   O       O       O   O       O       O   O  
+         O                   O            *      O     .    
+  *                                                         
+                                        *                   
+                 *                                          
+    o     o                   *                             
+   o         o     o          .     o  o  o  o  o  o  o     
+  o          o            o    o                        .   
+            o o o   o            oo                         
+         o o   o     o   o      oo                          
+           o       o o     o                                
+                   '                                 ,      
+ o   o   o   o   o   o   o                                  
+                                           .                
+                                                            
+           *     .                                          
+            ,                                               
+                                                            
+             *                                              
+                                               ,            
+                                                            
+       ,                   *   *                        .   
+   '                                                        
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+    '                           '              ,            
+ O                   O                . *O                  
+     O       O   O     ' O       O   O       O       O   O  
+         O                   O*                  O          
+                                          *            .    
+  *                                                         
+                                                            
+    o     o      *                                          
+   o         o     o          *     o  o  o  o  o  o  o     
+  o          o            o    o                            
+            o o o   o            oo                     .   
+         o o   o     o   o      oo                          
+           o       o o     o                                
+                                                            
+ o   o   o   o   o   o   o                           ,      
+                   .                                        
+                                           .                
+                                                            
+                .                                           
+            ,                                               
+                                                            
+            *                                               
+                                               ,            
+                                        .                   
+                              *                       '     
+   '                                                        
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+              '                             *               
+ O                 . O          '        O     ,            
+     O       O   O       O       O   O. *    O       O   O  
+        'O              '    O                   O          
+                              *                             
+                                          *            .    
+                                                            
+    o     o                                                 
+   o         o   * o                o  o  o  o  o  o  o     
+  o          o            o    o                            
+            o o o   o            oo                         
+         o o   o     o   o      oo                      .   
+           o       o o     o                                
+                                                            
+ o   o   o   o   o   o   o                                  
+         *                                            ,     
+                                                            
+    ,                                                       
+                                                            
+                .                                           
+            ,                                               
+                                                            
+                                                            
+                                               ,            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                              *                             
+ O                   O                   O                  
+    'O       O   O .     O       O   O       O       O   O  
+         O                   O       . *         O          
+        '               '                                   
+                              *                             
+                                         *            .     
+    o     o                                                 
+   o         o     o                o  o  o  o  o  o  o     
+  o          o            o    o                            
+            o o o   o            oo                         
+         o o   o     o   o      oo                          
+           o       o o     o                           .    
+                                                            
+ o   o   o   o   o   o   o                                  
+                                                            
+                                                      ,     
+                   .                                        
+                                          .                 
+                                                            
+          *     .                                           
+           ,                                                
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+      .                                                     
+ O                   O        *          O                  
+     O       O'  O       O       O   O      *O       O   O  
+     '   O          .        O   '               O          
+                                     . *                    
+        '               '                                   
+                               *                            
+    o     o                                                 
+   o         o     o                o  o  o  o  o  o  o     
+  o          o            o    o        *                   
+            o o o   o            oo                         
+         o o   o     o   o      oo                          
+           o       o o     o                          .     
+                 '                                          
+ o   o   o   o   o   o   o                                  
+                                                            
+                                                            
+         *          '                                 ,     
+                    .                                       
+                                                            
+                                                            
+           *     .                                          
+                                                            
+                                                            
+                                                            
+                                              ,             
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+ O                   O                   O                  
+     O       O   O       O       O   O       O       O   O  
+         O   '               O             *     O          
+     '              .            '              ,           
+                                       *                    
+       '               '                                    
+    o     o                    *                            
+   o         o     o                o  o  o  o  o  o  o     
+  o          o            o    o                            
+            o o o   o            oo                         
+         o o   o     o   o      oo                          
+           o       o o     o                                
+                                                      .     
+ o   o   o   o   o   o   o                             .    
+                                                            
+                                                            
+ ,                                                          
+        *          '                                 ,      
+                    .                                       
+   ,                                      .                 
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                      '        .                            
+ O                   O                   O                  
+     O.      O   O       O       O   O       O       O   O  
+         O                   O *                 O          
+             '                             *                
+     '              .            '              ,           
+                                      .                     
+    o     o            '                                    
+   o         o     o                o  o  o  o  o  o  o     
+  o          o            o    o          *                 
+            o o o   o            oo                         
+         o o   o     o   o      oo      *                   
+           o       o o     o                                
+                                                            
+ o   o   o   o   o   o   o                            .     
+                                                        .   
+                                                            
+      ,                                                     
+                                                            
+        *          '                                 ,      
+                    .                                       
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+   *                  ,                                     
+ O                   O         .         O                  
+     O       O   O       O       O   O       O       O   O  
+     .   O                   O                   O          
+                               *                            
+             '                             *                
+                   .                                        
+    o     o                                                 
+   o         o     o   '            o  o  o  o  o  o  o     
+  o          o            o    o                            
+            o o o   o            oo       *                 
+         o o   o     o   o      oo                          
+           o       o o     o                                
+                 *                                          
+ o   o   o   o   o   o   o                                  
+                                                     .      
+                                                        .   
+                                                            
+     ,                                                      
+  ,                     .                                   
+        *          '                                 ,      
+                   .                                        
+    ,                                                       
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+   '                                                        
+ O                   O                   O                  
+     O       O   O    '  O       O   O       O       O   O  
+         O                   O                   O          
+     .                                                      
+                               *                            
+              '                                             
+    o     o                                                 
+   o         o     o                o  o* o  o  o  o  o     
+  o          o          ' o    o                            
+            o o o   o            oo                         
+         o o   o     o   o      oo                     .    
+           o       o o     o                                
+                                       *                    
+ o   o   o   o   o   o   o                                  
+                               *                            
+           .                                         .      
+                  '                                     .   
+                                                            
+     ,                                                      
+  ,                     .                                   
+         *          '                                 ,     
+                                                            
+    ,                                                       
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+ O                   O                   O                  
+   * O       O   O    ,  O       O   O       O       O   O  
+         O           '       O.                  O          
+                                                            
+     .                                                      
+                              *                             
+    o     o   '                                             
+   o         o     o                o  o  o  o ,o  o  o     
+  o          o            o    o       *                    
+            o o o   o            oo                         
+         o o   o     o   o      oo                          
+           o       o o     o                          .     
+   *                                                        
+ o   o   o   o   o   o   o             *                    
+         '                                                 .
+                                                            
+           .                                         .      
+                 '                                     .    
+                                                            
+     ,                                                      
+ ,                     .                                    
+                                                            
+                                                            
+   ,                                                        
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+              *       *                                  *  
+ O                   O                   O                  
+   ' O       O   O       O       O   O       O       O   O  
+    *    O             ,     O                   O          
+                     '        .                             
+                                                            
+                                                            
+    o     o                   *                             
+   o         o'    o                o  o  o *o  o  o  o     
+  o          o            o    o                ,           
+            o o o   o            oo  .                      
+         o o   o     o   o      oo                          
+           o       o o     o                                
+                                                      .     
+ o   o   o   o   o   o   o                                  
+                                        *                   
+                                                            
+                               *                            
+            .                 .                       .     
+                 '                                     .    
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+   ,                                                        
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                            ,               
+ O                   O                   O                  
+     O       O   O       O       O   O       O       O   O  
+  '      O                   O                   O          
+    *                  ,                                    
+                     '        .                             
+                                                            
+    o     o                                                 
+   o         o     o          *     o  o  o  o  o  o  o     
+  o          o            o    o           *                
+            o o o   o            oo             ,           
+         o o   o     o   o      oo   . *                    
+           o       o o     o                                
+                               *                            
+ o   o   o   o   o   o   o               *            .     
+                                                            
+                                        *                   
+         '      *                                          .
+                              *                             
+            .                 .                       .     
+                 '                                     .    
+                                                            
+      ,                                                     
+ ,                                                          
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+   '                                                        
+ O                  'O                   O                  
+     O       O*  O    *  O       O   O       O       O   O  
+         O                   O                   O          
+  '                                                         
+    *                  ,                                    
+                      '        .                            
+    o     o                                                 
+   o         o     o                o  o  o  o  o  o  o     
+  o          o            o    o                            
+            o o o   o            oo        *                
+         o o   o     o   o      oo              ,           
+           o       o o     o                                
+       '               '                                    
+ o   o   o   o   o   o   o                                  
+                                          *            .    
+                                                            
+                                        *                   
+                 *                                          
+                              *                             
+            .                 .                       .     
+                  '                                         
+                                                            
+      ,                                                     
+  ,                                                         
+                                                     ,      
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+      ,                   *   *                       '.    
+ O                , *O                   O                  
+     O       O   O  '    O       O   O      ,O       O   O  
+         O   *       *       O                   O      *   
+                                                            
+  '                                                         
+                      ,                                     
+    o     o           '        .                            
+   o         o     o                o  o  o  o  o  o  o     
+  o          o            o    o                            
+            o o o   o            oo                         
+         o o   o     o   o      oo         *                
+           o       o o     o                                
+                                        *                   
+ o   o   o   o   o   o   o                                  
+                                                            
+                                          *            .    
+  *                                                         
+                                       *                    
+                 *                                          
+                              *                             
+           .                 .                       .      
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                        *                                   
+ O                   O        *          O                  
+   ' O       O   O, *    O       O   O       O       O   O  
+         O           '       O               ,   O          
+             *       *                                  *   
+                                                            
+                                                            
+    o     o           ,                                     
+   o         o     o  '             o  o  o  o  o  o  o     
+  o          o            o    o                            
+            o o o   o            oo                         
+         o o   o     o   o      oo                          
+           o       o o     o                *               
+                   .                           ,            
+ o   o   o   o   o   o   o              *                   
+                                                            
+                                                            
+                                                       .    
+                                                            
+                                       *                    
+          '      *                                          
+                                                            
+                                                     .      
+                                                        .   
+                                                            
+     ,                                                      
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                              ,             
+ O                   O                   O                  
+     O,      O   O       O*      O   O       O       O'. O  
+  '      O       , *         O                   O          
+                     '                       ,              
+             *       *                                  *   
+                                                            
+    o     o                                                 
+   o         o     o  ,             o  o  o  o  o  o  o     
+  o          o       '    o    o                            
+            o o o   o            oo                         
+         o o   o     o   o      oo                          
+           o       o o     o                                
+                                            *               
+ o   o   o   o   o   o   o                                  
+                                       *                    
+                                                            
+                                                            
+                                         *            .     
+                                                            
+                                       *                    
+         '      *                                           
+                                                            
+                             .                              
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+             *                                              
+ O                   O                   O                  
+     O       O   O      *O       O   O   .   O       O   O  
+       , O                 * O *                 O     '.   
+  '              , *                                        
+                     '                                      
+              *       *                                     
+    o     o                                                 
+   o         o     o                o  o  o  o  o  o  o     
+  o          o            o    o                            
+            o o o   o            oo                         
+         o o   o     o   o      oo                          
+           o       o o     o                                
+                                                            
+ o   o   o   o   o   o   o                  *               
+                                 '                          
+                                     . *                    
+        '                                                   
+                               *                            
+                                                      .     
+   *                                                        
+                                        *                   
+                                                            
+                               *                            
+                              .                       .     
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+ O                   O                   O                  
+     O       O   O       O       O   O       O,      O   O  
+         O             *     O          .        O          
+       ,                   *   *                       '.   
+  '              , *                                        
+                    '                                       
+    o     o   *       *                                     
+   o         o     o                o  o  o  o  o  o  o     
+  o          o            o    o                            
+            o o o   o            oo                         
+         o o   o     o   o      oo                          
+           o       o o     o                                
+                                                            
+ o   o   o   o   o   o   o                                  
+                                           *                
+                                                ,           
+                                     . *                    
+       '                                                    
+                               *                            
+                                         *            .     
+  *                                                         
+                                                            
+                                                            
+                              *                             
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+            ,                                               
+ O                   O                   O                  
+     O       O   O       O       O   O       O       O   O  
+         O                   O                   O          
+                       *                .                   
+       ,                   *   *                       '.   
+                  , *                                       
+    o     o         '                                       
+   o         o*    o  *             o  o  o  o  o  o  o     
+  o          o            o    o                            
+            o o o   o            oo                         
+         o o   o     o   o      oo                          
+           o       o o     o                                
+                                                            
+ o   o   o   o   o   o   o                                  
+                               *                            
+             '                             *                
+     '              .            '                          
+                                      . *                   
+       '                                                    
+                               *                            
+                                                       .    
+                                                            
+                                        *                   
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+          *     .                                           
+ O          ,        O                   O                  
+     O       O   O       O       O   O       O       O   O  
+         O  *                O                   O          
+                                               ,            
+                       *                .                   
+                          *   *                       '.    
+    o     o       , *                                       
+   o         o     o                o  o  o ,o  o  o  o     
+  o          o       *    o    o                        *   
+            o o o   o            oo                         
+         o o   o     o   o      oo                          
+           o       o o     o                                
+                               .                            
+ o   o   o   o   o   o   o                                  
+                                                            
+                                                            
+                                                            
+    '              .            '              ,            
+                                      .                     
+       '               '                                    
+                                                            
+                                                            
+  *                                                         
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+ O        *          O                   O                  
+     O       O   O       O       O   O       O       O   O  
+         O                   O                   O          
+            *                                               
+                                               ,            
+                        *                .                  
+    o     o               *   *                             
+   o         o    ,o                o  o  o  o  o  o  o     
+  o          o       '    o    o             ,              
+            o o o   o            oo                     *   
+         o o   o     o   o      oo                          
+           o       o o     o                                
+   *                                                        
+ o   o   o   o   o   o   o                                  
+                                                            
+                                                            
+                               *                            
+                                            *               
+    '              .            '                           
+                                      . *                   
+        '               '                                   
+                              *                             
+                                                            
+   *                                                        
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+   ,                                      .                 
+ O                   O                   O                  
+     O       O  .O       O       O   O       O       O   O  
+         O ,                 O                   O          
+                                                            
+            *                                               
+                                                            
+    o     o             *                                   
+   o         o     o          *     o  o  o  o  o  o  o     
+  o          o            o    o                            
+            o o o   o            oo                         
+         o o   o     o   o      oo                      *   
+           o       o o     o                                
+   '                                                        
+ o   o   o   o   o   o   o                                  
+                                                            
+                                                            
+     .                                                      
+                              *                             
+                                                            
+    '              .            '              ,            
+                                     . *                    
+                                                            
+                                                            
+                                                      .     
+   *                                                        
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+ O                   O                   O                  
+     O       O   O       O       O   O       O       O   O  
+         O *     .           O                   O          
+           ,                                                
+                                                            
+             *                                              
+    o     o                                                 
+   o         o     o    *           o  o  o  o  o  o  o     
+  o          o            o    o                        .   
+            o o o   o            oo                         
+         o o   o     o   o      oo           ,              
+           o       o o     o                             *  
+                                                            
+ o   o   o   o   o   o   o                                  
+                                                            
+                                                            
+                                                            
+      .                                                     
+                              *                             
+              '                             *               
+                    .                                       
+                                                            
+                                                            
+                               *                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            
+                                                            

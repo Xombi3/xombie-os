@@ -76,11 +76,23 @@ The boot screen is a 60 × 36 grid of characters (12×20 pixels each, on the 720
 | `g` | matrix green | | `f` | fog |
 | `d` | iron grey | | `s` | stone |
 | `k` | pine green | | `z` | zombie flesh |
-| `n` | grave dirt | | space | not drawn |
+| `n` | grave dirt | | `o` | flame orange * |
+| `y` | candle yellow * | | `p` | purple * |
+| `v` | dark violet * | | `m` | pink * |
+| `b` | ice blue * | | `i` | night blue * |
+| `e` | evergreen * | | `c` | brown * |
+| `w` | white | | space | not drawn |
+
+\* Xombie OS 3.5 and later. Older versions draw these white.
 
 - `hand.txt` / `hand.col` (optional): animation frames of the hand rising, as 36-line blocks, one after another.
 
-The easiest start is copying Xombie's own scene from `/usr/share/xombie/boot/` and editing it.
+- `sky.txt` / `sky.col` (optional, 3.5 and later): a moving layer that loops behind the hand, such as snow, bats or
+  blinking lights. The first line of both is `FRAMES <n> EVERY <k>` (up to 90 frames, a new one every k thirtieths of a
+  second), then the frames as 36-line blocks. A space shows the scene underneath; color `x` is an empty black cell.
+
+The easiest start is copying Xombie's own scene from `/usr/share/xombie/boot/`, or a theme's from
+`/usr/share/xombie/themes/<theme>/boot/`, and editing it. `src/make_boot_themes.py` shows how those were drawn.
 
 ## Rules and safety
 

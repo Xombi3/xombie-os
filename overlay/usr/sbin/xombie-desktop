@@ -417,7 +417,7 @@ case "${1:-}" in
     case "$src" in /home/*/.local/share/xombie/mods/*/boot) ;; *) exit 2 ;; esac
     [ -f "$src/art.txt" ] && [ -f "$src/art.col" ] || exit 3
     rm -rf "$dest.new"; mkdir -p "$dest.new"
-    for f in art.txt art.col hand.txt hand.col; do
+    for f in art.txt art.col hand.txt hand.col sky.txt sky.col; do
         [ -f "$src/$f" ] || continue
         [ "$(stat -c %s "$src/$f")" -le 262144 ] || exit 4           # text grids are small
         install -m644 "$src/$f" "$dest.new/$f"

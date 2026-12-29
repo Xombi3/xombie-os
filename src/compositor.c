@@ -141,6 +141,7 @@ static void draw_screen(struct fbout *o, const uint16_t *src)
  * Act 1: scrambled glyphs type out the graveyard (art.txt / art.col).
  * Act 2: a zombie hand claws up out of the grave (hand.txt / hand.col frames); every newly
  *        uncovered piece of hand flickers as scrambled glyphs for a moment before it settles.
+ * All along from act 2: the moving layer (sky.txt / sky.col) loops behind the hand, if the scene has one.
  * Act 3: hold: the fingers twitch, the dead glitch, a cursor blinks under the title. */
 #define BC 60
 #define BR 36
@@ -148,13 +149,23 @@ static void draw_screen(struct fbout *o, const uint16_t *src)
 #define BOOT_DIR "/usr/share/xombie/boot/"
 #define MOD_BOOT_DIR "/var/lib/xombie/boot/"   /* a boot-animation mod (Hub > Settings > Mods) */
 
-/* A file of the boot scene: the mod's version if a boot mod is on, else Xombie's own. */
+/* A file of the boot scene: from the boot mod if one is on, else the theme's own scene, else
+ * Xombie's. What a scene doesn't bring (usually the hand) comes from Xombie's. */
 static const char *bpath(const char *name)
 {
-    static char buf[4][160];
+    static char buf[4][160], dir[96];
     static int n;
+    if (!dir[0]) {
+        char t[128];
+        snprintf(dir, sizeof(dir), "%s", MOD_BOOT_DIR);
+        if (access(MOD_BOOT_DIR "art.txt", R_OK) != 0) {
+            snprintf(dir, sizeof(dir), ART_DIR "%s/boot/", theme);
+            snprintf(t, sizeof(t), "%sart.txt", dir);
+            if (access(t, R_OK) != 0) snprintf(dir, sizeof(dir), "%s", BOOT_DIR);
+        }
+    }
     char *p = buf[n++ & 3];
-    snprintf(p, 160, MOD_BOOT_DIR "%s", name);
+    snprintf(p, 160, "%s%s", dir, name);
     if (access(p, R_OK) == 0)
         return p;
     snprintf(p, 160, BOOT_DIR "%s", name);
@@ -165,6 +176,9 @@ static char b_txt[BR][BC + 2], b_col[BR][BC + 2];          /* the scene */
 static char s_txt[BR][BC], s_col[BR][BC];                  /* what is on screen now */
 static char (*h_txt)[BR][BC + 2], (*h_col)[BR][BC + 2];    /* hand frames */
 static int h_n, h_rise;
+#define MAXSKY 90
+static char (*k_txt)[BR][BC + 2], (*k_col)[BR][BC + 2];    /* moving layer: bats, snow, blinking lights */
+static int k_n, k_every, k_f = -1;
 static uint8_t *b_font; static int b_cw, b_ch;
 static int b_cells[BR * BC], b_n;
 static const char junk[] = "$?%#@!\\^/<>&*+=01375:;";
@@ -200,6 +214,25 @@ static void hand_load(void)
     if (fc) fclose(fc);
 }
 
+static void sky_load(void)
+{
+    FILE *ft = fopen(bpath("sky.txt"), "r"), *fc = fopen(bpath("sky.col"), "r");
+    int n = 0, every = 0, n2 = 0, e2 = 0;
+    char l1[64] = "", l2[64] = "";
+    if (ft && fc && fgets(l1, sizeof(l1), ft) && fgets(l2, sizeof(l2), fc) &&
+        sscanf(l1, "FRAMES %d EVERY %d", &n, &every) == 2 &&
+        sscanf(l2, "FRAMES %d EVERY %d", &n2, &e2) == 2 && n == n2 && n > 0 && n <= MAXSKY && every > 0) {
+        k_txt = calloc(n, sizeof(*k_txt)); k_col = calloc(n, sizeof(*k_col));
+        if (k_txt && k_col) {
+            int ok = 1;
+            for (int i = 0; i < n && ok; i++) ok = read_grid(ft, k_txt[i]) && read_grid(fc, k_col[i]);
+            if (ok) { k_n = n; k_every = every; }
+        }
+    }
+    if (ft) fclose(ft);
+    if (fc) fclose(fc);
+}
+
 static int boot_load(void)
 {
     FILE *f = fopen(BOOT_DIR "font.bin", "rb");
@@ -222,6 +255,7 @@ static int boot_load(void)
         if (b_txt[r][q] != ' ') b_cells[b_n++] = r * BC + q;
     }
     hand_load();
+    sky_load();
     return b_n > 0;
 }
 
@@ -239,6 +273,15 @@ static void boot_glyph(struct fbout *o, int cell, int ch, char colr)
     case 's': R = 186; G = 200; B = 204; break;     /* stone */
     case 'z': R = 172; G = 214; B = 150; break;     /* zombie flesh */
     case 'n': R = 150; G = 108; B = 66;  break;     /* grave dirt */
+    case 'o': R = 255; G = 150; B = 40;  break;     /* flame orange */
+    case 'y': R = 255; G = 226; B = 130; break;     /* moon and candle yellow */
+    case 'p': R = 178; G = 120; B = 245; break;     /* purple */
+    case 'v': R = 92;  G = 62;  B = 150; break;     /* dark violet */
+    case 'b': R = 143; G = 205; B = 255; break;     /* ice blue */
+    case 'i': R = 58;  G = 88;  B = 150; break;     /* night blue */
+    case 'e': R = 56;  G = 170; B = 80;  break;     /* evergreen */
+    case 'c': R = 128; G = 72;  B = 40;  break;     /* brown */
+    case 'm': R = 255; G = 115; B = 190; break;     /* pink */
     }
     if (ch < 32 || ch > 126) ch = ' ';
     const uint8_t *g = b_font + (size_t)(ch - 32) * b_cw * b_ch;
@@ -264,6 +307,11 @@ static void want(int f, int cell, char *ch, char *c)
     if (f >= 0 && h_txt[f][r][q] != ' ') {
         *ch = h_txt[f][r][q]; *c = h_col[f][r][q];
         if (*c == 'x') *ch = ' ';            /* outline around the hand: empty black cell */
+        return;
+    }
+    if (k_f >= 0 && k_txt[k_f][r][q] != ' ') {
+        *ch = k_txt[k_f][r][q]; *c = k_col[k_f][r][q];
+        if (*c == 'x') *ch = ' ';
         return;
     }
     *ch = b_txt[r][q]; *c = b_col[r][q];
@@ -292,6 +340,11 @@ static void boot_step(struct fbout *o)
             boot_glyph(o, cell, junk[rand() % (sizeof(junk) - 1)], (rand() & 3) ? 'g' : 'w');
         }
         return;
+    }
+
+    if (k_n > 0 && frame % k_every == 0) {                            /* the moving layer's next frame */
+        k_f = (k_f + 1) % k_n;
+        for (int cell = 0; cell < BR * BC; cell++) { char ch, c; want(hf, cell, &ch, &c); show_cell(o, cell, ch, c); }
     }
 
     /* Act 2: the hand claws out of the grave */
@@ -413,6 +466,7 @@ int main(int argc, char **argv)
     build_dim();
     srand((unsigned)time(NULL));
 
+    read_theme();                                    /* the theme picks the boot scene */
     /* Power-on: play the boot animation until the graveyard is asked for (or we are stopped
        because the desktop took over the screen). The Cardputer launcher may already be
        running in the background; it stays hidden until /run/xombie/graveyard exists. */
