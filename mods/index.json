@@ -60,10 +60,10 @@
    "theme": true,
    "boot": true,
    "file": "frostbite-1.zip",
-   "size": 1874,
-   "sha256": "55853e0aa27af914b24b33abcffecebf1997f00ccc5d3d1d6016260801b733e1",
+   "size": 6702,
+   "sha256": "4b22b351ac1a8f2155874fb3b37f9a15562ea5f05c06d66dc633f476f91f5c0e",
    "preview": "frostbite-1.png",
-   "preview_sha256": "13493cdda72cd1168e7b2edd52c6ad2035b71eee9b3e7b578b8c020f82355263"
+   "preview_sha256": "2b8271e869e05d7e5e09685915310540e2fd3461204eacee321f3e29cb57215d"
   },
   {
    "id": "pumpkin-patch",
