@@ -7,12 +7,14 @@
 🌐 **Website: [xombie-os.pages.dev](https://xombie-os.pages.dev/)** · 
 ⬇️ **[Download the latest release](https://github.com/Xombi3/xombie-os/releases/latest)**
 
-| | |
-|---|---|
-| ![The Hub in the Moonlight theme](docs/screenshots/hub-moonlight.png) | ![The Hub with the Blood Moon mod](docs/screenshots/hub-blood-moon.png) |
-| The Hub: every app is a tile | The same Hub wearing the Blood Moon mod |
-| ![Settings](docs/screenshots/settings.png) | ![Ghost Analyzer](docs/screenshots/ghost-analyzer.png) |
-| Settings | Ghost Analyzer |
+| | | |
+|---|---|---|
+| ![The Hub](docs/screenshots/hub.png) | ![The quick panel](docs/screenshots/quick-panel.png) | ![The mod gallery](docs/screenshots/mod-gallery.png) |
+| The Hub: every app is a tile | The quick panel, anywhere | The mod gallery |
+| ![Christmas Lights theme](docs/screenshots/theme-christmas.webp) | ![Witching Hour theme](docs/screenshots/theme-witching.webp) | ![Candlelight Vigil theme](docs/screenshots/theme-candles.webp) |
+| Theme: Christmas Lights | Theme: Witching Hour | Theme: Candlelight Vigil |
+| ![Christmas boot screen](docs/screenshots/boot-christmas.webp) | ![Witching Hour boot screen](docs/screenshots/boot-witching.webp) | ![Candlelight boot screen](docs/screenshots/boot-candles.webp) |
+| Every theme has its own boot screen | Bats and a bubbling cauldron | Someone lit a candle for you |
 
 ## What you get
 
@@ -24,12 +26,14 @@
   install can be pinned to the Hub.
   See [which apps run on the HackberryPi](APPS.md).
 - **Rise.** Over-the-air updates from a signed package repository. The Hub shows a dot on Settings
-  when a new version is out.
+  when a new version is out, and **Power > Update** installs it and then shuts down.
 - **Xombie Link.** Open the HackberryPi from the browser on your phone or PC: move files, type on
   it remotely, take screenshots, back up and restore your things. Protected by a PIN shown only on
   the device's own screen.
 - **Dock Mode.** Plug in an HDMI TV and get a desktop on the big screen, still driven from the
   HackberryPi's keyboard.
+- **Themes.** Six of them, three with something moving under the header, and each with its own animated
+  boot screen.
 - **Mods.** Add Hub tiles, color themes and boot animations without touching the system. Get them from the
   gallery in Settings > Mods, or see [MODS.md](MODS.md) to make your own.
 - **A first-boot tour.** A new card opens with a one-minute tour of the keys. Skip it with Back,
