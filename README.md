@@ -30,8 +30,8 @@
   the device's own screen.
 - **Dock Mode.** Plug in an HDMI TV and get a desktop on the big screen, still driven from the
   HackberryPi's keyboard.
-- **Mods.** Add Hub tiles, color themes and boot animations without touching the system. See
-  [MODS.md](MODS.md) to make your own.
+- **Mods.** Add Hub tiles, color themes and boot animations without touching the system. Get them from the
+  gallery in Settings > Mods, or see [MODS.md](MODS.md) to make your own.
 - **A first-boot tour.** A new card opens with a one-minute tour of the keys. Skip it with Back,
   or take it again from Settings > Advanced.
 - **Built-in toys.** Zombie, an ASCII graveyard pet that needs feeding, and the Ghost Analyzer,
@@ -99,7 +99,7 @@ GitHub Pages. The image is built from scratch by a GitHub Actions workflow.
 | `packaging/` | builds the `.deb` packages and the signed repository |
 | `build/` | builds the flashable image |
 | `src/` | the two small C programs (boot animation, key bridge) |
-| `mods/` | an example mod |
+| `mods/` | the mods in the gallery |
 | `website/` | the script behind xombie-os.pages.dev |
 
 Maintainers: pushing `main` to the `release` branch builds the image and drafts a GitHub release.
