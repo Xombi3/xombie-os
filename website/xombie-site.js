@@ -75,7 +75,7 @@
     });
     checksum(img);
     if (!oldVersion || oldVersion === version) return;
-    var verRe = new RegExp("(^|[^\\d.])(v?)" + oldVersion.replace(/\./g, "\\.") + "(?![\\d.]*\\d)", "g");
+    var verRe = new RegExp("(^|[^\\d.])(v?)" + oldVersion.replace(/\./g, "\\.") + "(?![\\d.]*\\d)(?!\\s+or newer)", "g");   // "1.3 or newer" is a minimum, not the latest
     textNodes(document.body).forEach(function (n) {
       var t = n.nodeValue, orig = t;
       if (/NEW IN/i.test(t)) return;                     // handled by notes()
