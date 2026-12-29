@@ -244,19 +244,40 @@
   }).catch(function () { if (cached && cached.d) render(cached.d); });
 })();
 
-/* ---- Gallery: real screenshots taken on the HackberryPi (files in docs/screenshots) ---- */
+/* ---- Gallery: Xombie's own screens (files in docs/screenshots; .webp ones move) ---- */
 (function () {
   var after = document.getElementById("screens");
   if (!after || document.getElementById("gallery")) return;
-  var BASE = "https://cdn.jsdelivr.net/gh/Xombi3/xombie-os@main/docs/screenshots/";
+  // Fixed to the commit that has the pictures, so they never lag. Change it when pictures change.
+  var BASE = "https://cdn.jsdelivr.net/gh/Xombi3/xombie-os@f2895afb16/docs/screenshots/";
   var PS = "'Press Start 2P', monospace";
-  var SHOTS = [
-    ["hub-moonlight.png", "The Hub", "Every app is a tile. Press M to move them around."],
-    ["hub-blood-moon.png", "Blood Moon mod", "Mods add tiles, colors and boot animations."],
-    ["settings.png", "Settings", "Wi-Fi, Bluetooth, Rise updates, themes and more."],
-    ["ghost-analyzer.png", "Ghost Analyzer", "Something is here. Probably your router."],
-    ["zombie.png", "Zombie", "An ASCII graveyard pet. Feed it."]
+  var GROUPS = [
+    [null, null, [
+      ["hub.png", "The Hub", "Every app is a tile. Press M to move them around."],
+      ["quick-panel.png", "Quick panel", "Tap the Call key twice, anywhere, even inside an app."],
+      ["mod-gallery.png", "Mod gallery", "Free mods, installed right on the device."],
+      ["power-update.png", "Update, then sleep", "Installs a waiting update and shuts down. Walk away."],
+      ["ghost-analyzer.png", "Ghost Analyzer", "Something is here. Probably your router."],
+      ["zombie.png", "Zombie", "An ASCII graveyard pet. Feed it."]
+    ]],
+    ["PICK YOUR GRAVEYARD", "Themes and mods recolor the whole Hub. Some of them move.", [
+      ["theme-christmas.webp", "Christmas Lights", "A string of bulbs that change color."],
+      ["theme-witching.webp", "Witching Hour", "Bats crossing the moon."],
+      ["theme-candles.webp", "Candlelight Vigil", "Candles that flicker."],
+      ["hub-moonlight.png", "Moonlight", "Cold blue, with your own apps pinned."],
+      ["hub-blood-moon.png", "Blood Moon mod", "From the gallery. Comes with a fortune teller."],
+      ["hub-frostbite.png", "Frostbite mod", "From the gallery. Snow falls on your tiles."]
+    ]],
+    ["EVERY THEME RISES", "Each theme has its own boot screen. Read the gravestones.", [
+      ["boot-teal.webp", "Teal Crypt", "The original graveyard."],
+      ["boot-christmas.webp", "Christmas Lights", "Snow, presents and a hat on the stone."],
+      ["boot-witching.webp", "Witching Hour", "Something is bubbling."],
+      ["boot-candles.webp", "Candlelight Vigil", "Someone lit a candle for you."],
+      ["boot-moonlight.webp", "Moonlight", "The owl is watching."],
+      ["boot-dusk.webp", "Dusk", "The crows are going home."]
+    ]]
   ];
+  var still = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
   function el(tag, css, text) {
     var e = document.createElement(tag);
     if (css) e.style.cssText = css;
@@ -266,20 +287,30 @@
   var sec = el("section", "max-width: 1200px; margin: 0 auto; padding: 0 32px 88px; display: flex; flex-direction: column; gap: 32px");
   sec.id = "gallery";
   sec.appendChild(el("h2", "margin: 0; font-family: " + PS + "; font-size: clamp(20px, 3.4vw, 32px); line-height: 1.4; color: #8cff5a; text-shadow: 4px 4px 0 #5b2a86", "SEEN ON THE SCREEN"));
-  sec.appendChild(el("p", "margin: 0; font-size: 26px; color: #e9e4f5; max-width: 720px", "Real screenshots, taken on a HackberryPi Zero with the quick panel's screenshot button."));
-  var grid = el("div", "display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 28px");
-  SHOTS.forEach(function (s) {
-    var card = el("a", "display: flex; flex-direction: column; text-decoration: none; color: #e9e4f5; background: #150f22; border: 4px solid #e9e4f5; box-shadow: 8px 8px 0 #5b2a86");
-    card.href = BASE + s[0]; card.target = "_blank"; card.rel = "noopener"; card.className = "xbtn";
-    var img = el("img", "display: block; width: 100%; aspect-ratio: 1 / 1; object-fit: cover; background: #0d0a14; border-bottom: 4px solid #e9e4f5");
-    img.loading = "lazy"; img.alt = s[1] + " screenshot"; img.src = BASE + s[0];
-    var body = el("div", "display: flex; flex-direction: column; gap: 10px; padding: 16px");
-    body.appendChild(el("div", "font-family: " + PS + "; font-size: 12px; line-height: 1.5; color: #8cff5a", s[1].toUpperCase()));
-    body.appendChild(el("div", "font-size: 22px; line-height: 1.2", s[2]));
-    card.appendChild(img); card.appendChild(body);
-    grid.appendChild(card);
+  sec.appendChild(el("p", "margin: 0; font-size: 26px; color: #e9e4f5; max-width: 720px", "These are Xombie OS's own screens. Some were captured on a HackberryPi Zero, the newer ones by running the same code on a PC."));
+  GROUPS.forEach(function (g) {
+    if (g[0]) {
+      var head = el("div", "display: flex; flex-direction: column; gap: 12px; margin-top: 24px");
+      head.appendChild(el("h3", "margin: 0; font-family: " + PS + "; font-weight: normal; font-size: clamp(14px, 2.2vw, 20px); line-height: 1.5; color: #ffd24a", g[0]));
+      head.appendChild(el("p", "margin: 0; font-size: 24px; line-height: 1.25; color: #e9e4f5", g[1]));
+      sec.appendChild(head);
+    }
+    // three across on a computer, two on a phone
+    var grid = el("div", "display: grid; grid-template-columns: repeat(auto-fill, minmax(min(calc(50% - 14px), 300px), 1fr)); gap: clamp(14px, 3vw, 28px)");
+    g[2].forEach(function (s) {
+      var file = still ? s[0].replace(/\.webp$/, "-still.webp") : s[0];
+      var card = el("a", "display: flex; flex-direction: column; min-width: 0; text-decoration: none; color: #e9e4f5; background: #150f22; border: 4px solid #e9e4f5; box-shadow: 8px 8px 0 #5b2a86");
+      card.href = BASE + file; card.target = "_blank"; card.rel = "noopener"; card.className = "xbtn";
+      var img = el("img", "display: block; width: 100%; aspect-ratio: 1 / 1; object-fit: cover; background: #0d0a14; border-bottom: 4px solid #e9e4f5");
+      img.loading = "lazy"; img.alt = s[1] + (g[0] === "EVERY THEME RISES" ? " boot screen" : " screen"); img.src = BASE + file;
+      var body = el("div", "display: flex; flex-direction: column; gap: 8px; padding: clamp(10px, 2.4vw, 16px)");
+      body.appendChild(el("div", "font-family: " + PS + "; font-size: clamp(8px, 2.3vw, 12px); line-height: 1.5; color: #8cff5a", s[1].toUpperCase()));
+      body.appendChild(el("div", "font-size: clamp(18px, 4.6vw, 22px); line-height: 1.2", s[2]));
+      card.appendChild(img); card.appendChild(body);
+      grid.appendChild(card);
+    });
+    sec.appendChild(grid);
   });
-  sec.appendChild(grid);
   after.parentNode.insertBefore(sec, after.nextSibling);
 })();
 
