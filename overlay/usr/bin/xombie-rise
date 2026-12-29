@@ -14,6 +14,8 @@
 #
 #   xombie-rise            the full screen app (Hub > Settings > Rise)
 #   xombie-rise --check    print the newer version if there is one (used by the Hub)
+#   xombie-rise --shutdown install what is waiting without asking, then switch off (Hub > Power > Update).
+#                          If it can't (no Wi-Fi, battery too low), it says so and switches off anyway.
 import hashlib, json, os, random, re, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 
 CONF = "/etc/xombie/rise.conf"
@@ -156,6 +158,35 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, Gdk, GLib  # noqa: E402
 import cairo  # noqa: E402
 
+THEN_OFF = "--shutdown" in sys.argv[1:]
+LOW_BATTERY = 15             # percent; below or at this an unplugged device doesn't start an update by itself
+
+
+def battery():
+    """(percent, charging) from the fuel gauge, or None if there is no fresh reading."""
+    try:
+        f = "/run/xombie/battery"
+        parts = open(f).read().split()
+        if time.time() - os.path.getmtime(f) < 300:
+            return int(parts[0]), parts[2] == "1"
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def switch_off():
+    """The same clean power-off as Hub > Power."""
+    subprocess.call(["sync"])
+    for cmd in (["/usr/sbin/xombie-desktop", "power", "poweroff"],
+                ["systemctl", "start", "poweroff.target", "--job-mode=replace-irreversibly"]):
+        try:
+            if subprocess.run(["sudo", "-n"] + cmd, timeout=40).returncode == 0:
+                return True
+        except (OSError, subprocess.SubprocessError) as e:
+            log(f"power off: {e!r}")
+    return False
+
+
 GLOW, DIM, TEXT, WARN, BAD = (0.45, 1.0, 0.75), (0.35, 0.6, 0.57), (0.88, 0.98, 0.95), (1.0, 0.8, 0.3), (1.0, 0.4, 0.35)
 
 
@@ -171,6 +202,7 @@ class Rise(Gtk.Window):
         self.state = "checking"      # checking | uptodate | available | error | downloading | ready | rising
         self.message = "Checking GitHub for a newer Xombie..."
         self.release = None
+        self.off_at = None           # when to switch off (time.monotonic), while a countdown runs
         self.progress = 0.0
         self.phase = 0.0
         self.load_scene()
@@ -195,6 +227,43 @@ class Rise(Gtk.Window):
         GLib.idle_add(apply)
 
     def check(self):
+        """Look for an update. With --shutdown, go on by itself: install and switch off, or just switch off."""
+        self.find()
+        if THEN_OFF:
+            GLib.idle_add(self.then_off)          # after the state that find() set
+
+    def then_off(self):
+        if self.state == "available":
+            b = battery()
+            if b and b[0] <= LOW_BATTERY and not b[1]:
+                log(f"battery {b[0]}%: not starting the update")
+                self.count_off(f"Battery too low to update safely ({b[0]}%). It will wait for you.")
+            else:
+                self.state = "downloading"        # from here on keys do nothing until it is done
+                threading.Thread(target=self.install, daemon=True).start()
+        else:
+            self.count_off(self.message)          # nothing newer, or can't reach the server
+        return False
+
+    def count_off(self, message):
+        self.state, self.message = "off", message
+        self.off_at = time.monotonic() + 10
+
+    def finish(self, message):
+        """The update is on the card: restart into it, or switch off so it is there at the next start."""
+        self.progress = 1.0
+        if not THEN_OFF:
+            self.set("rising", message)
+            time.sleep(3)
+            subprocess.call(["sync"])
+            subprocess.call(["sudo", "-n", "systemctl", "reboot"])
+            return
+        self.set("rising", "Updated. Shutting down: wait for the screen to go dark, THEN switch off.")
+        time.sleep(3)
+        if not switch_off():
+            self.set("done", "Updated, but it couldn't shut down by itself. Use Hub > Power > Shut down.")
+
+    def find(self):
         if apt_mode():
             try:
                 v = apt_check()
@@ -235,29 +304,39 @@ class Rise(Gtk.Window):
         self.set("downloading", f"Digging up Xombie {version}...")
         self.progress = 0.05
         cmd = ["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "-q",
+               "-o", "DPkg::Lock::Timeout=120",          # a Store install may still be finishing
                "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"] + \
             APT_ONLY_XOMBIE + ["xombie"]
         try:
-            p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-            steps = 0
-            for line in p.stdout:
-                line = line.strip()
-                log("apt: " + line[:200])
-                if line.startswith(("Get:", "Unpacking", "Setting up")):
-                    steps += 1
-                    self.progress = min(0.95, 0.05 + steps * 0.07)
-            rc = p.wait(timeout=900)
+            for attempt in (1, 2):
+                p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                steps, touched, line = 0, False, ""
+                for line in p.stdout:
+                    line = line.strip()
+                    log("apt: " + line[:200])
+                    touched = touched or line.startswith(("Preparing to unpack", "Unpacking", "Setting up"))
+                    if line.startswith(("Get:", "Unpacking", "Setting up")):
+                        steps += 1
+                        self.progress = min(0.95, 0.05 + steps * 0.07)
+                rc = p.wait(timeout=900)
+                if rc == 0 or attempt == 2 or not (touched or "dpkg was interrupted" in line):
+                    break
+                log("the install stopped halfway: finishing it, then trying once more")
+                self.set("downloading", "It got stuck halfway. Repairing...")
+                subprocess.run(["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "dpkg", "--force-confdef",
+                                "--force-confold", "--configure", "-a"], capture_output=True, timeout=600)
+            if rc != 0 and THEN_OFF and not touched:
+                # only the download failed, so nothing on the system changed: still fine to switch off
+                GLib.idle_add(self.count_off, "The download didn't finish. Nothing was changed; it will wait for you.")
+                return
             if rc != 0:
-                raise RuntimeError("The upgrade didn't finish. Settings > Updates can repair it.")
+                raise RuntimeError("The upgrade didn't finish. Leave it on and press Enter to try again."
+                                   if THEN_OFF else "The upgrade didn't finish. Press Enter to try again.")
         except Exception as e:                  # noqa: BLE001
             log(f"apt install failed: {e!r}")
             self.set("error", str(e) if isinstance(e, RuntimeError) else "The upgrade failed. Try again.")
             return
-        self.progress = 1.0
-        self.set("rising", f"Xombie {version} is installed. Restarting to finish...")
-        time.sleep(3)
-        subprocess.call(["sync"])
-        subprocess.call(["sudo", "-n", "systemctl", "reboot"])
+        self.finish(f"Xombie {version} is installed. Restarting to finish...")
 
     def install(self):
         version, _notes, url, name, sums_url = self.release
@@ -307,10 +386,7 @@ class Rise(Gtk.Window):
             log(f"install failed: {e!r}")
             self.set("error", str(e) if isinstance(e, RuntimeError) else "Download failed. Check Wi-Fi and try again.")
             return
-        self.set("rising", f"Rising... restarting to install {version}. It restarts twice: leave it on.")
-        time.sleep(3)
-        subprocess.call(["sync"])
-        subprocess.call(["sudo", "-n", "systemctl", "reboot"])
+        self.finish(f"Rising... restarting to install {version}. It restarts twice: leave it on.")
 
     # -------------------------------------------------------------- draw
     @staticmethod
@@ -451,10 +527,18 @@ class Rise(Gtk.Window):
         return {"checking": 4 + wob, "uptodate": top - (1 if int(self.phase / 3) % 9 == 0 else 0),
                 "available": max(0, top // 2 + wob), "error": 2,
                 "downloading": int(round(3 + (top - 3) * self.progress)),
-                "rising": top}.get(self.state, 3)
+                "rising": top, "done": top, "off": 4 + wob}.get(self.state, 3)
 
     def tick(self):
         self.phase += 0.06
+        if self.state == "off" and self.off_at and time.monotonic() >= self.off_at:
+            self.off_at = None
+            self.state, self.message = "rising", "Shutting down: wait for the screen to go dark, THEN switch off."
+
+            def off():
+                if not switch_off():
+                    self.set("done", "It couldn't shut down by itself. Use Hub > Power > Shut down.")
+            threading.Thread(target=off, daemon=True).start()
         if self.hands:
             want = self.target_frame()
             if want != self.hf:                       # one step at a time, like the boot animation
@@ -548,6 +632,10 @@ class Rise(Gtk.Window):
             cr.set_source_rgb(*self.COLORS["g"])
             cr.move_to(20, y + 4)
             cr.show_text(f"{bar} {int(self.progress * 100):3d}%")
+        elif self.state == "off":
+            cr.set_source_rgb(*self.COLORS["g"])
+            cr.move_to(20, y + 4)
+            cr.show_text(f"  Shutting down in {max(0, int((self.off_at or 0) - time.monotonic()) + 1)} s")
         elif self.state == "available" and self.release and self.release[1]:
             cr.set_source_rgb(*self.COLORS["f"])
             self.font(cr, "DejaVu Sans Mono", 13)
@@ -561,7 +649,8 @@ class Rise(Gtk.Window):
                 "error": "Enter = try again      Q / Back = home",
                 "uptodate": "Enter = check again      Q / Back = home",
                 "downloading": "do not switch off",
-                "rising": "restarting..."}.get(self.state, "Q / Back = home")
+                "off": "Enter = shut down now      Q / Back = stay on",
+                "rising": "shutting down..." if THEN_OFF else "restarting..."}.get(self.state, "Q / Back = home")
         cr.set_source_rgb(*self.COLORS["d"])
         self.font(cr, "DejaVu Sans Mono", 13, True)
         e = cr.text_extents(hint)
@@ -580,6 +669,8 @@ class Rise(Gtk.Window):
         elif k in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_Caps_Lock, Gdk.KEY_space):
             if self.state == "available":
                 threading.Thread(target=self.install, daemon=True).start()
+            elif self.state == "off":
+                self.off_at = time.monotonic()
             elif self.state in ("error", "uptodate"):
                 self.state, self.message = "checking", "Checking GitHub for a newer Xombie..."
                 threading.Thread(target=self.check, daemon=True).start()

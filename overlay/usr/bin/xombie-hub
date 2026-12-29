@@ -729,11 +729,7 @@ class Hub(Gtk.ApplicationWindow):
             ("Advanced", "More", "advanced", lambda: self.show_opts("advanced")),
             ("Back", "", "hub", lambda: self.goto("home")),
         ]), "settings")
-        self.stack.add_named(self.grid_page("power", "Power", [
-            ("Shut down", "Safe off", "updates", lambda: self.power("poweroff")),
-            ("Restart", "", "updates", lambda: self.power("reboot")),
-            ("Back", "", "hub", lambda: self.goto("home")),
-        ]), "power")
+        self.stack.add_named(self.grid_page("power", "Power", self.power_tiles()), "power")
         self.refresh_setting_tiles()
         self.stack.add_named(self.list_page("mine", "My apps", lambda e: self.run_app(e)), "mine")
         self.stack.add_named(self.list_page("apps", "All apps", self.launch_info), "apps")
@@ -776,6 +772,14 @@ class Hub(Gtk.ApplicationWindow):
         ]
         return self.ordered(base + pinned + rest)
 
+    def power_tiles(self):
+        tiles = [("Shut down", "Safe off", "updates", lambda: self.power("poweroff")),
+                 ("Restart", "", "updates", lambda: self.power("reboot"))]
+        if getattr(self, "update_ready", None):                 # only while a new Xombie is waiting
+            tiles.append(("Update", "then shut down", "updates", lambda: self.launch_cmd(
+                ["/usr/bin/xombie-rise", "--shutdown"], "Rise")))
+        return tiles + [("Back", "", "hub", lambda: self.goto("home"))]
+
     # ------------------------------------------------------ your own tile order
     # M on a Hub tile picks it up; WASD carries it; Enter drops it. The order is a plain list of
     # tile names in ~/.config/xombie/tile-order. Tiles that are not in the list yet (a newly
@@ -792,18 +796,21 @@ class Hub(Gtk.ApplicationWindow):
         return known + [t for t in tiles if t[0] not in pos]
 
     def rebuild_home(self, focus_name=None):
-        showing_home = self.stack.get_visible_child_name() == "home"
-        old = self.stack.get_child_by_name("home")
-        page = self.grid_page("home", None, self.home_tiles())
+        return self.rebuild_grid("home", None, self.home_tiles(), focus_name)
+
+    def rebuild_grid(self, name, title, tiles, focus_name=None):
+        showing = self.stack.get_visible_child_name() == name
+        old = self.stack.get_child_by_name(name)
+        page = self.grid_page(name, title, tiles)
         page.show_all()
-        self.stack.add_named(page, "home_new")
-        if showing_home:
+        self.stack.add_named(page, name + "_new")
+        if showing:
             self.stack.set_visible_child(page)
         self.stack.remove(old)
-        self.stack.child_set_property(page, "name", "home")
-        buttons = self.grids["home"]
+        self.stack.child_set_property(page, "name", name)
+        buttons = self.grids[name]
         target = next((b for b in buttons if b.name_label.get_text() == focus_name), buttons[0])
-        if showing_home:
+        if showing:
             target.grab_focus()
         return target
 
@@ -917,9 +924,11 @@ class Hub(Gtk.ApplicationWindow):
             b.connect("clicked", lambda _b, a=action: a())
             g.attach(b, i % COLS, i // COLS, 1, 1)
             buttons.append(b)
-            if getattr(self, "update_ready", None) and (name, ttl) in (("home", "Settings"), ("settings", "Rise")):
+            if getattr(self, "update_ready", None) and (name, ttl) in (("home", "Settings"), ("settings", "Rise"),
+                                                                                ("power", "Update")):
                 b.badge.show()
-                b.sub_label.set_text("Update ready!" if ttl == "Settings" else f"Xombie {self.update_ready} ready")
+                if name != "power":
+                    b.sub_label.set_text("Update ready!" if ttl == "Settings" else f"Xombie {self.update_ready} ready")
             if ttl == "Theme":
                 self.theme_tile = b
             elif ttl == "Text size":
@@ -1059,7 +1068,11 @@ class Hub(Gtk.ApplicationWindow):
                 b.sub_label.set_text(f"Xombie {version} ready")
                 b.badge.show()
         if first:
-            self.flash(f"Xombie {version} has risen! Settings > Rise to install.", 12)
+            power = self.grids["power"]
+            if power[0].get_sensitive():                         # not already switching off
+                on = next((b.name_label.get_text() for b in power if b.is_focus()), None)
+                self.rebuild_grid("power", "Power", self.power_tiles(), on)
+            self.flash(f"Xombie {version} has risen! Settings > Rise, or Power > Update.", 12)
         return False
 
     def power(self, action):

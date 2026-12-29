@@ -66,6 +66,7 @@ Login: `xombie` / `xombie`. Change it in **Hub > Settings > Password**.
 | Back, three taps (or hold) | leave any app, back to the Hub |
 | Quick panel > App keys | for apps that need W A S D as letters: switch to letters, then the trackpad moves and holding Back goes home |
 | Hub > Power > Shut down | turn off safely |
+| Hub > Power > Update | when a new version is waiting: install it, then turn off safely |
 
 Always shut down from **Hub > Power** before switching off. Cutting the power mid-write is how
 SD cards get corrupted.
