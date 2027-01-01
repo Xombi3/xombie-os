@@ -211,3 +211,16 @@ if __name__ == "__main__":
             for one in fr:
                 out.write("".join("".join(row) + "\n" for row in getattr(one, pick)))
     print(f"{len(fr)} frames, {r} on the way up")
+    # The Mr. Bones mod: the same skeleton in the moving layer, which Xombie OS 3.5 to 3.7 can play too
+    # (their "hand" can't loop and stops at 40 frames). Its own hand is one empty frame.
+    from make_boot_themes import Scene
+    sc = Scene("mr-bones", 90, 3)
+    sc.stone("HERE LIES", "MR. BONES", "BACK IN 5 MINUTES")
+    sc.title(lambda r, q: "wwsss"[r - 30], "> be right back...")
+    for i, one in enumerate(fr[:90]):                            # the last ones are just the quiet grave
+        sc.fa[i], sc.fc[i] = one.t, one.c
+    out = f"{ROOT}/mods/mr-bones/boot"
+    sc.save(out)
+    for name in ("hand.txt", "hand.col"):
+        with open(f"{out}/{name}", "w") as f:
+            f.write("FRAMES 1 RISE 1\n" + (" " * W + "\n") * H)

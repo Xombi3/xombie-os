@@ -1,0 +1,8 @@
+{
+  "id": "mr-bones",
+  "name": "Mr. Bones",
+  "author": "Xombie OS",
+  "version": "1",
+  "description": "A boot screen: a whole skeleton climbs out of the grave, waves, and goes back in the hole. Keeps the colors you have.",
+  "boot": true
+}
