@@ -63,7 +63,22 @@
    "size": 6702,
    "sha256": "4b22b351ac1a8f2155874fb3b37f9a15562ea5f05c06d66dc633f476f91f5c0e",
    "preview": "frostbite-1.png",
-   "preview_sha256": "2b8271e869e05d7e5e09685915310540e2fd3461204eacee321f3e29cb57215d"
+   "preview_sha256": "d29d44e86c0aabce9f6b2222eb10c115782e8cb27273afe29bb7ecb0db15186a"
+  },
+  {
+   "id": "new-year",
+   "name": "New Year",
+   "author": "Xombie OS",
+   "version": "1",
+   "description": "Fireworks over the graveyard. Midnight blue and gold, party lights under the header, and a boot screen that buries 2026.",
+   "tiles": [],
+   "theme": true,
+   "boot": true,
+   "file": "new-year-1.zip",
+   "size": 13297,
+   "sha256": "97ec9363cd4ebdb0355e445acbee559c04b2f44b4efae3a81f5aef608e7de060",
+   "preview": "new-year-1.png",
+   "preview_sha256": "95269afb1dd0006e88d7b1ca440b7a9cab7b63d1e81c178152eff012301b5094"
   },
   {
    "id": "pumpkin-patch",
