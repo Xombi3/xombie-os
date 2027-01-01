@@ -32,7 +32,7 @@
   the device's own screen.
 - **Dock Mode.** Plug in an HDMI TV and get a desktop on the big screen, still driven from the
   HackberryPi's keyboard.
-- **Themes.** Six of them, three with something moving under the header, and each with its own animated
+- **Themes.** Seven of them, four with something moving under the header, and each with its own animated
   boot screen.
 - **Mods.** Add Hub tiles, color themes and boot animations without touching the system. Get them from the
   gallery in Settings > Mods, or see [MODS.md](MODS.md) to make your own.

@@ -58,7 +58,7 @@ Then switch it on in **Settings > Mods**.
 | `name` | required, up to 40 characters |
 | `id` | optional; made from the name if missing. Installing a mod with the same id updates it |
 | `tiles[]` | `name` (18 chars), `sub` (small text), `icon` (a PNG in the mod, about 128×128), `run` (a shell command, run from the mod's folder as the user), `terminal: true` to run it in a full-screen terminal that waits for a key at the end |
-| `theme` | four `#rrggbb` colors: `accent` (highlights, wordmark), and the background gradient `top`, `middle`, `bottom`. Tiles and lists are tinted to match. Optional `decor`: a moving strip under the header, one of `lights`, `bats`, `candles`, `snow` (Xombie OS 3.5 and later) |
+| `theme` | four `#rrggbb` colors: `accent` (highlights, wordmark), and the background gradient `top`, `middle`, `bottom`. Tiles and lists are tinted to match. Optional `decor`: a moving strip under the header, one of `lights`, `bats`, `candles`, `snow`, and from 3.7 `fireworks` (Xombie OS 3.5 and later) |
 | `boot` | `true` if the mod has `boot/art.txt` and `boot/art.col` (and optionally `boot/hand.txt`, `boot/hand.col`) |
 
 A mod needs at least one tile, a theme or a boot animation.

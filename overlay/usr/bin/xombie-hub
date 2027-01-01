@@ -34,7 +34,8 @@ APPLAUNCH_APPS = "/usr/share/APPLaunch/applications"
 HELPER = ["sudo", "-n", "/usr/sbin/xombie-desktop"]
 LOG = os.path.expanduser("~/.cache/xombie-hub.log")
 THEMES = [("teal", "Teal Crypt"), ("moonlight", "Moonlight"), ("dusk", "Dusk"), ("christmas", "Christmas Lights"),
-          ("witching", "Witching Hour"), ("candles", "Candlelight Vigil")]
+          ("witching", "Witching Hour"), ("candles", "Candlelight Vigil"),
+          ("newyear", "New Year")]
 SIZES = [("1", "Small"), ("1.25", "Normal"), ("1.5", "Large"), ("2", "Huge")]
 COLS = 3
 HINT = "WASD move  ·  Call/Enter open  ·  Back = back"
@@ -43,11 +44,12 @@ HINT_MOVING = "MOVING: WASD to carry it  ·  Enter = drop  ·  Back = put it bac
 RISE_FILE = os.path.expanduser("~/.cache/xombie/update-ready")      # the version found by the last check
 ORDER_FILE = os.path.expanduser("~/.config/xombie/tile-order")
 ACCENTS = {"teal": "#9eff59", "moonlight": "#8fd3ff", "dusk": "#ff9d5c", "christmas": "#ffd24a",
-           "witching": "#d69eff", "candles": "#ffc275"}
+           "witching": "#d69eff", "candles": "#ffc275", "newyear": "#ffd35a"}
 # A built-in theme may bring its own background and a few extra style rules.
 THEME_BG = {"christmas": {"top": "#0f3a20", "middle": "#08210f", "bottom": "#030d07"},
             "witching": {"top": "#3b1d69", "middle": "#1c0d38", "bottom": "#0a0416"},
-            "candles": {"top": "#4a1a10", "middle": "#230b09", "bottom": "#0c0303"}}
+            "candles": {"top": "#4a1a10", "middle": "#230b09", "bottom": "#0c0303"},
+            "newyear": {"top": "#1c2356", "middle": "#0c1030", "bottom": "#04050f"}}
 THEME_CSS = {"christmas": """
 button.tile { background-color: alpha(#6b1616, 0.6); border: 2px solid alpha(#a83a32, 0.85); }
 button.tile:focus { background-color: alpha(#b3211f, 0.95); }
@@ -67,9 +69,16 @@ row:selected { background-color: alpha(#7f3618, 0.9); }
 .clock, .statusline { color: #ecd2b4; }
 .pagetitle, .dim, button.tile label.sub, .tourcount { color: #cfab88; }
 .tourkeys { background-color: alpha(#451a10, 0.8); }
+""", "newyear": """
+button.tile { background-color: alpha(#1d2660, 0.6); border: 2px solid alpha(#4d5bb0, 0.7); }
+button.tile:focus { background-color: alpha(#3446b4, 0.95); }
+row:selected { background-color: alpha(#2f3f9f, 0.9); }
+.clock, .statusline { color: #e6e2cf; }
+.pagetitle, .dim, button.tile label.sub, .tourcount { color: #b3b9dc; }
+.tourkeys { background-color: alpha(#161d4d, 0.8); }
 """}
 # The moving strip under the header that a theme can bring. Mods can name one too ("decor").
-THEME_DECOR = {"christmas": "lights", "witching": "bats", "candles": "candles"}
+THEME_DECOR = {"christmas": "lights", "witching": "bats", "candles": "candles", "newyear": "fireworks"}
 LIGHT_COLORS = [(1.0, 0.23, 0.19), (0.30, 0.95, 0.35), (1.0, 0.82, 0.25), (0.30, 0.62, 1.0), (1.0, 0.45, 0.85)]
 BACKGROUND = {"top": "#0a2a2b", "middle": "#061b1c", "bottom": "#03100f"}
 MODS_DIR = os.path.expanduser("~/.local/share/xombie/mods")
@@ -693,7 +702,7 @@ class Hub(Gtk.ApplicationWindow):
         head.pack_end(right, True, True, 0)
         outer.pack_start(head, False, False, 0)
 
-        self.decor = Decor()                         # the theme's moving strip (lights, bats, candles, snow)
+        self.decor = Decor()                         # the theme's moving strip (lights, bats, candles, snow, fireworks)
         outer.pack_start(self.decor, False, False, 0)
         self.decor.show_kind(decor_for(read(THEME_FILE, "teal")))
 
@@ -2365,9 +2374,10 @@ class Decor(Gtk.DrawingArea):
     """The moving strip under the Hub's header that some themes wear. It runs only while the Hub is
     the window in front, so it costs nothing while an app is open; other themes hide it entirely.
       lights   a string of bulbs, colors walking along it     bats     bats crossing a moon
-      candles  candles that flicker, gutter and relight       snow     snow falling on a drift"""
+      candles  candles that flicker, gutter and relight       snow     snow falling on a drift
+      fireworks  rockets that climb and burst"""
     HEIGHT = 34
-    TICK = {"lights": 700, "bats": 110, "candles": 140, "snow": 140}          # ms per frame
+    TICK = {"lights": 700, "bats": 110, "candles": 140, "snow": 140, "fireworks": 90}          # ms per frame
     BULBS, SWAGS = 13, 4
 
     def __init__(self):
@@ -2492,6 +2502,54 @@ class Decor(Gtk.DrawingArea):
             cr.line_to(0, -0.24 * s)
         cr.fill()
         cr.restore()
+
+    def draw_fireworks(self, cr, w, step):
+        """Eight launchers, each on its own clock: a rocket climbs, bursts, droops and fades. Where and in
+        which color is worked out from the launcher and its round, so every frame is drawn from step alone."""
+        h, spots, life = self.HEIGHT, 8, 30
+        for i in range(14):                                      # faint stars behind
+            cr.set_source_rgba(0.8, 0.85, 1, 0.5 if (step // 5 + i) % 6 else 0.15)
+            cr.arc((i * 89 + 17) % int(w), 3 + (i * 11) % (h - 8), 0.7, 0, 2 * math.pi)
+            cr.fill()
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        for i in range(spots):
+            t = step + i * 41
+            rnd, age = t // life * 7 + i * 13, t % life
+            x = (i + 0.5) * w / spots + (rnd * 29 % 31) - 15
+            y = 12 + rnd * 17 % 8
+            col, other = LIGHT_COLORS[rnd % 5], LIGHT_COLORS[(rnd // 3 + 2) % 5]
+            if age < 6:                                          # climbing, with a spark trail
+                ry = h - (h - y) * (age + 1) / 7.0
+                cr.set_source_rgba(1, 0.75, 0.35, 0.8)
+                cr.set_line_width(1.3)
+                cr.move_to(x, ry)
+                cr.line_to(x, min(h, ry + 7))
+                cr.stroke()
+                continue
+            b = age - 6
+            if b > 19:
+                continue                                         # a moment of dark before the next one
+            fade = max(0.0, 1 - b / 20.0)
+            if b < 5:                                            # the flash
+                self.glow(cr, x, y, 16, (1, 0.95, 0.8), 0.75 - b * 0.14)
+            self.glow(cr, x, y, 16, col, 0.4 * fade)
+            rays, reach = 12 + rnd % 3 * 2, 19 * (1 - 0.72 ** (b + 1))
+            for k in range(rays):
+                a = 2 * math.pi * k / rays + rnd
+                far = reach * (1 if k % 2 else 0.66)
+                px, py = x + math.cos(a) * far * 1.25, y + math.sin(a) * far * 0.85 + b * b * 0.022
+                c = col if k % 2 else other
+                if b < 9:                                        # streaks while it opens, embers after
+                    cr.set_source_rgba(*c, 0.55 * fade)
+                    cr.set_line_width(1.2)
+                    cr.move_to(x + (px - x) * 0.45, y + (py - y) * 0.45)
+                    cr.line_to(px, py)
+                    cr.stroke()
+                elif (k + b) % 3 == 0:
+                    continue                                     # embers crackle
+                cr.set_source_rgba(*(0.35 * v + 0.65 if b < 4 else v for v in c), min(1.0, fade * 1.4))
+                cr.arc(px, py, 1.5 if b < 12 else 1.1, 0, 2 * math.pi)
+                cr.fill()
 
     def draw_candles(self, cr, w, step):
         h, n = self.HEIGHT, 11

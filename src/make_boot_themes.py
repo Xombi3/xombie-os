@@ -274,7 +274,7 @@ def dusk():
 
 
 def new_year():
-    """The New Year mod: fireworks over the graveyard, and the old year in the ground."""
+    """New Year: fireworks over the graveyard, and the old year in the ground."""
     s = Scene("new-year", 80, 3, 12)
     s.clear_sky()
     s.recolor({"k": "i", "f": "i"})
@@ -318,4 +318,5 @@ if __name__ == "__main__":
     f.title(lambda r, q: "wbbbb"[r - 30], "> rising from the ice...")
     f.snow(90)
     f.save(f"{ROOT}/mods/frostbite/boot")
-    new_year().save(f"{ROOT}/mods/new-year/boot")
+    for out in ("mods/new-year/boot", "overlay/usr/share/xombie/themes/newyear/boot"):
+        new_year().save(f"{ROOT}/{out}")

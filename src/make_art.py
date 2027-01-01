@@ -1,6 +1,6 @@
-"""Xombie OS artwork in flat silhouette style, in six haunt themes.
+"""Xombie OS artwork in flat silhouette style, in seven haunt themes.
 
-For each theme (teal, moonlight, dusk, christmas, witching, candles) writes OUT/<theme>/:
+For each theme (teal, moonlight, dusk, christmas, witching, candles, newyear) writes OUT/<theme>/:
   graveyard, graveyard-eyes, graveyard-lightning, rising  (.png preview + .rgb565 720x720)
 and shared launcher assets in OUT/: lockscreen.png, logo_lcd.png,
 launcher_brand_logo.png, xombie_*.png icons, wallpaper.png (teal theme).
@@ -52,6 +52,11 @@ THEMES = {
                     moon=(1.0, 0.87, 0.62), maria=(0.86, 0.66, 0.42), glow=(1.0, 0.68, 0.32),
                     ink=(0.04, 0.01, 0.01), far=(0.24, 0.08, 0.06), brick=(0.17, 0.06, 0.05),
                     accent=(1.0, 0.76, 0.46), eye=(1.0, 0.45, 0.1)),
+    # New Year: a midnight-blue sky with gold lettering
+    "newyear": dict(top=(0.03, 0.04, 0.14), mid=(0.16, 0.21, 0.52), low=(0.08, 0.10, 0.30),
+                    moon=(0.97, 0.95, 0.88), maria=(0.76, 0.75, 0.74), glow=(1.0, 0.90, 0.62),
+                    ink=(0.01, 0.015, 0.05), far=(0.09, 0.12, 0.34), brick=(0.07, 0.08, 0.20),
+                    accent=(1.0, 0.83, 0.35), eye=(1.0, 0.35, 0.25)),
 }
 P = THEMES["teal"]
 
