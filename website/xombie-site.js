@@ -249,7 +249,7 @@
   var after = document.getElementById("screens");
   if (!after || document.getElementById("gallery")) return;
   // Fixed to the commit that has the pictures, so they never lag. Change it when pictures change.
-  var BASE = "https://cdn.jsdelivr.net/gh/Xombi3/xombie-os@f2895afb16/docs/screenshots/";
+  var BASE = "https://cdn.jsdelivr.net/gh/Xombi3/xombie-os@c4ad43dee2/docs/screenshots/";
   var PS = "'Press Start 2P', monospace";
   var GROUPS = [
     [null, null, [
@@ -261,6 +261,7 @@
       ["zombie.png", "Zombie", "An ASCII graveyard pet. Feed it."]
     ]],
     ["PICK YOUR GRAVEYARD", "Themes and mods recolor the whole Hub. Some of them move.", [
+      ["theme-newyear.webp", "New Year", "Fireworks over your tiles. New in 3.7."],
       ["theme-christmas.webp", "Christmas Lights", "A string of bulbs that change color."],
       ["theme-witching.webp", "Witching Hour", "Bats crossing the moon."],
       ["theme-candles.webp", "Candlelight Vigil", "Candles that flicker."],
@@ -270,6 +271,7 @@
     ]],
     ["EVERY THEME RISES", "Each theme has its own boot screen. Read the gravestones.", [
       ["boot-teal.webp", "Teal Crypt", "The original graveyard."],
+      ["boot-newyear.webp", "New Year", "2026 gets a gravestone."],
       ["boot-christmas.webp", "Christmas Lights", "Snow, presents and a hat on the stone."],
       ["boot-witching.webp", "Witching Hour", "Something is bubbling."],
       ["boot-candles.webp", "Candlelight Vigil", "Someone lit a candle for you."],
