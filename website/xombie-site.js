@@ -249,7 +249,7 @@
   var after = document.getElementById("screens");
   if (!after || document.getElementById("gallery")) return;
   // Fixed to the commit that has the pictures, so they never lag. Change it when pictures change.
-  var BASE = "https://cdn.jsdelivr.net/gh/Xombi3/xombie-os@c4ad43dee2/docs/screenshots/";
+  var BASE = "https://cdn.jsdelivr.net/gh/Xombi3/xombie-os@8233c27a06/docs/screenshots/";
   var PS = "'Press Start 2P', monospace";
   var GROUPS = [
     [null, null, [
@@ -269,7 +269,7 @@
       ["hub-blood-moon.png", "Blood Moon mod", "From the gallery. Comes with a fortune teller."],
       ["hub-frostbite.png", "Frostbite mod", "From the gallery. Snow falls on your tiles."]
     ]],
-    ["EVERY THEME RISES", "Each theme has its own boot screen. Read the gravestones.", [
+    ["EVERY THEME RISES", "A skeleton climbs out, waves and goes back in the hole. Each theme has its own graveyard. Read the gravestones.", [
       ["boot-teal.webp", "Teal Crypt", "The original graveyard."],
       ["boot-newyear.webp", "New Year", "2026 gets a gravestone."],
       ["boot-christmas.webp", "Christmas Lights", "Snow, presents and a hat on the stone."],
