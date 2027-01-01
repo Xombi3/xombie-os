@@ -139,13 +139,14 @@ static void draw_screen(struct fbout *o, const uint16_t *src)
 
 /* ---------------- ASCII boot animation ----------------
  * Act 1: scrambled glyphs type out the graveyard (art.txt / art.col).
- * Act 2: a zombie hand claws up out of the grave (hand.txt / hand.col frames); every newly
- *        uncovered piece of hand flickers as scrambled glyphs for a moment before it settles.
+ * Act 2: a skeleton climbs out of the grave, waves and sinks back into the hole, over and over
+ *        (hand.txt / hand.col frames marked LOOP). Some boot mods bring a hand instead: it claws up
+ *        and stays; every newly uncovered piece flickers as scrambled glyphs before it settles.
  * All along from act 2: the moving layer (sky.txt / sky.col) loops behind the hand, if the scene has one.
  * Act 3: hold: the fingers twitch, the dead glitch, a cursor blinks under the title. */
 #define BC 60
 #define BR 36
-#define MAXF 40
+#define MAXF 120
 #define BOOT_DIR "/usr/share/xombie/boot/"
 #define MOD_BOOT_DIR "/var/lib/xombie/boot/"   /* a boot-animation mod (Hub > Settings > Mods) */
 
@@ -175,7 +176,7 @@ static const char *bpath(const char *name)
 static char b_txt[BR][BC + 2], b_col[BR][BC + 2];          /* the scene */
 static char s_txt[BR][BC], s_col[BR][BC];                  /* what is on screen now */
 static char (*h_txt)[BR][BC + 2], (*h_col)[BR][BC + 2];    /* hand frames */
-static int h_n, h_rise;
+static int h_n, h_rise, h_loop;
 #define MAXSKY 90
 static char (*k_txt)[BR][BC + 2], (*k_col)[BR][BC + 2];    /* moving layer: bats, snow, blinking lights */
 static int k_n, k_every, k_f = -1;
@@ -207,7 +208,7 @@ static void hand_load(void)
         if (h_txt && h_col) {
             int ok = 1;
             for (int i = 0; i < n && ok; i++) ok = read_grid(ft, h_txt[i]) && read_grid(fc, h_col[i]);
-            if (ok) { h_n = n; h_rise = rise; }
+            if (ok) { h_n = n; h_rise = rise; h_loop = strstr(l1, "LOOP") != NULL; }
         }
     }
     if (ft) fclose(ft);
@@ -347,9 +348,10 @@ static void boot_step(struct fbout *o)
         for (int cell = 0; cell < BR * BC; cell++) { char ch, c; want(hf, cell, &ch, &c); show_cell(o, cell, ch, c); }
     }
 
-    /* Act 2: the hand claws out of the grave */
+    /* Act 2: whatever lives in the grave comes out */
     int target = hf;
-    if (h_n > 0 && hf < h_rise - 1) { if (frame % 3 == 0) target = hf + 1; }
+    if (h_n > 0 && h_loop) { if (frame % 3 == 0) target = (hf + 1) % h_n; }
+    else if (h_n > 0 && hf < h_rise - 1) { if (frame % 3 == 0) target = hf + 1; }
     else if (h_n > h_rise) {                                         /* Act 3: fingers twitch now and then */
         hold_tick++;
         if (hold_tick % 70 == 0) target = h_rise;
@@ -363,9 +365,9 @@ static void boot_step(struct fbout *o)
             if (ch == oc && c == occ) continue;
             int newly_hand = target >= 0 && h_txt[target][cell / BC][cell % BC] != ' ' &&
                              (hf < 0 || h_txt[hf][cell / BC][cell % BC] == ' ');
-            if (newly_hand && c == 'z') {                            /* flicker in as scrambled glyphs */
+            if (newly_hand && (c == 'z' || (h_loop && c != 'x' && rand() % 9 == 0))) {                            /* flicker in as scrambled glyphs */
                 s_txt[cell / BC][cell % BC] = 0;
-                boot_glyph(o, cell, junk[rand() % (sizeof(junk) - 1)], (rand() & 1) ? 'g' : 'z');
+                boot_glyph(o, cell, junk[rand() % (sizeof(junk) - 1)], (rand() & 1) ? 'g' : c);
                 flick[nflick++] = cell;
             } else {
                 show_cell(o, cell, ch, c);

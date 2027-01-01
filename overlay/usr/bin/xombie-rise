@@ -417,8 +417,8 @@ class Rise(Gtk.Window):
 
     # ------------------------------------------------------------ graveyard
     # The scene is the boot animation's own: the ASCII graveyard (art.txt/art.col) and the
-    # hand clawing out of the grave (24 frames in hand.txt/hand.col), drawn as glowing glyphs
-    # on a 60 x 36 grid of 12 x 20 cells. The hand climbs with the update; scrambled glyphs
+    # skeleton climbing out of the grave (hand.txt/hand.col), drawn as glowing glyphs
+    # on a 60 x 36 grid of 12 x 20 cells. It climbs with the update; scrambled glyphs
     # flicker where it moves, and the dead twitch in red now and then.
     COLORS = {"w": (0.92, 0.92, 0.92), "r": (0.92, 0.2, 0.2), "g": (0.62, 1.0, 0.35), "d": (0.47, 0.51, 0.51),
               "k": (0.15, 0.47, 0.41), "t": (0.2, 0.41, 0.41), "f": (0.41, 0.53, 0.56), "s": (0.73, 0.78, 0.8),
@@ -442,12 +442,14 @@ class Rise(Gtk.Window):
 
         def grid(lines):
             return [(l + " " * self.COLS)[:self.COLS] for l in (lines + [""] * self.ROWS)[:self.ROWS]]
+        self.risen, self.loop = 0, False
         try:
             self.art = grid(open(f"{base}/art.txt").read().split("\n"))
             self.art_col = grid(open(f"{base}/art.col").read().split("\n"))
             ht = open(f"{hand}/hand.txt").read().split("\n")
             hc = open(f"{hand}/hand.col").read().split("\n")
             n = int(ht[0].split()[1])
+            self.risen, self.loop = int(ht[0].split()[3]), "LOOP" in ht[0]
             self.hands = [(grid(ht[1 + k * self.ROWS:1 + (k + 1) * self.ROWS]),
                            grid(hc[1 + k * self.ROWS:1 + (k + 1) * self.ROWS])) for k in range(n)]
         except (OSError, ValueError, IndexError) as e:
@@ -502,6 +504,8 @@ class Rise(Gtk.Window):
     def hand_surface(self, f):
         """Hand frame f (with the graveyard showing through around it), cached."""
         if f not in self.frame_surfaces:
+            if len(self.frame_surfaces) > 5:          # 1.6 MB each: keep only the latest few
+                self.frame_surfaces.pop(next(iter(self.frame_surfaces)))
             surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 720, self.SCENE_ROWS * self.CH)
             c = cairo.Context(surf)
             self.glyph_font(c)
@@ -522,8 +526,14 @@ class Rise(Gtk.Window):
         n = len(self.hands)
         if not n:
             return 0
-        top = n - 1
         wob = int(self.phase * 2) % 2
+        if self.loop:                                 # the skeleton: peeks, climbs out with the progress, waves
+            top, step = self.risen - 1, int(self.phase / 0.18)
+            wave = self.risen + min(step % 24, 24 - step % 24)
+            return {"checking": 14 + wob, "uptodate": wave, "available": 16 + step // 4 % 5, "error": 12,
+                    "downloading": int(round(16 + (top - 16) * self.progress)),
+                    "rising": wave, "done": wave, "off": 14 + wob}.get(self.state, 12)
+        top = n - 1
         return {"checking": 4 + wob, "uptodate": top - (1 if int(self.phase / 3) % 9 == 0 else 0),
                 "available": max(0, top // 2 + wob), "error": 2,
                 "downloading": int(round(3 + (top - 3) * self.progress)),
@@ -546,7 +556,7 @@ class Rise(Gtk.Window):
                 self.hf += 1 if want > self.hf else -1
                 new = self.hands[self.hf][0]
                 for r, q in self.hand_cells:
-                    if new[r][q] != " " and old[r][q] == " ":
+                    if new[r][q] != " " and old[r][q] == " " and (not self.loop or random.random() < 0.06):
                         self.flick[(r, q)] = 2
             self.flick = {k: v - 1 for k, v in self.flick.items() if v > 1}
             red = self.state in ("error", "rising")
