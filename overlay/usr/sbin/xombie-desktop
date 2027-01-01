@@ -403,7 +403,7 @@ case "${1:-}" in
     themes=(teal moonlight dusk christmas witching candles newyear)
     cur=$(cat /var/lib/xombie/theme 2>/dev/null || echo teal)
     next=teal
-    for i in 0 1 2 3 4 5; do [ "${themes[$i]}" = "$cur" ] && next=${themes[$(( (i + 1) % 6 ))]}; done
+    for i in "${!themes[@]}"; do [ "${themes[$i]}" = "$cur" ] && next=${themes[$(( (i + 1) % ${#themes[@]} ))]}; done
     case "${2:-}" in teal|moonlight|dusk|christmas|witching|candles|newyear) next=$2 ;; esac
     echo "$next" > /var/lib/xombie/theme
     ln -sfn "/usr/share/xombie/themes/$next/wallpaper.png" /var/lib/xombie/wallpaper.png
