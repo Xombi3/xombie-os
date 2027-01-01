@@ -118,6 +118,15 @@ def draw_boot(cr, x, y, size, m):
     c.select_font_face("DejaVu Sans Mono", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
     c.set_font_size(19)
     art, col = (open(os.path.join(m["path"], "boot", f)).read().split("\n") for f in ("art.txt", "art.col"))
+    sky = [os.path.join(m["path"], "boot", f) for f in ("sky.txt", "sky.col")]
+    if all(os.path.exists(f) for f in sky):              # the busiest moment of the moving layer goes on top
+        st, sc = (open(f).read().split("\n")[1:] for f in sky)
+        n = max(range(len(st) // 36), key=lambda i: sum(len(x.replace(" ", "")) for x in st[i * 36:i * 36 + 36]))
+        art, col = ([list(x.ljust(60)) for x in (g + [""] * 36)[:36]] for g in (art, col))
+        for r in range(36):
+            for q, ch in enumerate(st[n * 36 + r]):
+                if ch != " ":
+                    art[r][q], col[r][q] = (" ", " ") if sc[n * 36 + r][q] == "x" else (ch, sc[n * 36 + r][q])
     for r, line in enumerate(art[:36]):
         for q, ch in enumerate(line[:60]):
             k = col[r][q] if r < len(col) and q < len(col[r]) else " "

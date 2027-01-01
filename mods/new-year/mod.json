@@ -1,0 +1,15 @@
+{
+  "id": "new-year",
+  "name": "New Year",
+  "author": "Xombie OS",
+  "version": "1",
+  "description": "Fireworks over the graveyard. Midnight blue and gold, party lights under the header, and a boot screen that buries 2026.",
+  "theme": {
+    "accent": "#ffd35a",
+    "top": "#1c2356",
+    "middle": "#0c1030",
+    "bottom": "#04050f",
+    "decor": "lights"
+  },
+  "boot": true
+}

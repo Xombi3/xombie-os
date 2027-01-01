@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Boot scenes for the built-in themes (and the snow for the Frostbite mod).
+"""Boot scenes for the built-in themes (and for the Frostbite and New Year mods).
 
     python3 src/make_boot_themes.py
 
@@ -8,6 +8,7 @@ inscription and props in overlay/usr/share/xombie/themes/<theme>/boot/: art.txt 
 sky.txt + sky.col: line 1 "FRAMES <n> EVERY <k>", then n grids of 36 lines, looped behind the hand, one frame
 every k ticks. A space in it shows the scene; color x is an empty black cell. Teal keeps the original scene.
 """
+import math
 import os
 import random
 
@@ -272,6 +273,40 @@ def dusk():
     return s
 
 
+def new_year():
+    """The New Year mod: fireworks over the graveyard, and the old year in the ground."""
+    s = Scene("new-year", 80, 3, 12)
+    s.clear_sky()
+    s.recolor({"k": "i", "f": "i"})
+    s.stars(18, "i")
+    shows = ((0, 41, 3, 6), (5, 54, 2, 5), (11, 4, 4, 5), (17, 35, 3, 5), (22, 49, 3, 6), (28, 18, 3, 6), (33, 57, 4, 5),
+             (38, 42, 2, 5), (44, 3, 3, 5), (49, 52, 3, 6), (54, 36, 4, 6), (60, 26, 2, 5), (65, 46, 3, 6), (71, 57, 3, 5),
+             (76, 10, 3, 5))
+    for i, (start, q0, r0, rad) in enumerate(shows):
+        col, second = "yrbmgop"[i % 7], "wyoybmw"[i % 7]
+        for f in range(7):                                       # the rocket climbs
+            r = 21 - round(f * (21 - r0) / 7)
+            s.move(start + f, r, q0, "'", "w")
+            s.move(start + f, r + 1, q0, ":", "o")
+        s.move(start + 7, r0, q0 - 1, "\\|/", "w", r0 < 7)
+        for f in range(1, 12):                                   # opens fast, hangs, then falls and fades
+            size = rad * (1 - 0.62 ** f)
+            for k in range(20):
+                t = k * 2 * math.pi / 20
+                for part, ch in ((1.0, "*" if f < 6 else "+" if f < 9 else "."), (0.7, "*" if f < 4 else "+" if f < 7 else " "),
+                                 (0.4, "." if f < 8 else " ")):
+                    r = round(r0 + math.sin(t) * size * part * 0.72 + (f / 7) ** 2)
+                    q = round(q0 + math.cos(t) * size * part * 1.5)
+                    if ch == " " or f > 8 and (k + f) % 2:
+                        continue
+                    sky = 0 <= r < 13 and 0 <= q < W and (s.a[r][q] == " " or s.c[r][q] in "iw" and r < 13)
+                    if sky:
+                        s.move(start + 7 + f, r, q, ch, (col if part != 0.7 else second) if f < 9 else "c", True)
+    s.stone("HERE LIES", "2026", "JAN 1 - DEC 31")
+    s.title(lambda r, q: "wyyoo"[r - 30], "> rising into 2027...")
+    return s
+
+
 if __name__ == "__main__":
     for make in (christmas, witching, candles, moonlight, dusk):
         sc = make()
@@ -283,3 +318,4 @@ if __name__ == "__main__":
     f.title(lambda r, q: "wbbbb"[r - 30], "> rising from the ice...")
     f.snow(90)
     f.save(f"{ROOT}/mods/frostbite/boot")
+    new_year().save(f"{ROOT}/mods/new-year/boot")
