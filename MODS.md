@@ -88,8 +88,8 @@ The boot screen is a 60 × 36 grid of characters (12×20 pixels each, on the 720
 - `hand.txt` / `hand.col` (optional): animation frames of the hand rising, as 36-line blocks, one after another.
 
   Since 3.8 the first line can end in `LOOP` (`FRAMES <n> RISE <r> LOOP`, up to 120 frames): all frames then play round
-  and round, a new one every tenth of a second, and Rise uses the first `r` of them as the way up. Xombie's own skeleton
-  works like that; `src/make_skeleton.py` draws it. Leave these files out and your scene gets the skeleton.
+  and round, a new one every tenth of a second, and Rise uses the first `r` of them as the way up. Leave these files out
+  and your scene gets Xombie's zombie hand. `mods/mr-bones/` has a whole skeleton instead.
 - `sky.txt` / `sky.col` (optional, 3.5 and later): a moving layer that loops behind the hand, such as snow, bats or
   blinking lights. The first line of both is `FRAMES <n> EVERY <k>` (up to 90 frames, a new one every k thirtieths of a
   second), then the frames as 36-line blocks. A space shows the scene underneath; color `x` is an empty black cell.

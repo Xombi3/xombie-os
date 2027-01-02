@@ -417,7 +417,7 @@ class Rise(Gtk.Window):
 
     # ------------------------------------------------------------ graveyard
     # The scene is the boot animation's own: the ASCII graveyard (art.txt/art.col) and the
-    # skeleton climbing out of the grave (hand.txt/hand.col), drawn as glowing glyphs
+    # zombie hand clawing out of the grave (hand.txt/hand.col), drawn as glowing glyphs
     # on a 60 x 36 grid of 12 x 20 cells. It climbs with the update; scrambled glyphs
     # flicker where it moves, and the dead twitch in red now and then.
     COLORS = {"w": (0.92, 0.92, 0.92), "r": (0.92, 0.2, 0.2), "g": (0.62, 1.0, 0.35), "d": (0.47, 0.51, 0.51),
@@ -527,7 +527,7 @@ class Rise(Gtk.Window):
         if not n:
             return 0
         wob = int(self.phase * 2) % 2
-        if self.loop:                                 # the skeleton: peeks, climbs out with the progress, waves
+        if self.loop:                                 # a mod's looping figure: peeks, climbs out, waves
             top, step = self.risen - 1, int(self.phase / 0.18)
             wave = self.risen + min(step % 24, 24 - step % 24)
             return {"checking": 14 + wob, "uptodate": wave, "available": 16 + step // 4 % 5, "error": 12,

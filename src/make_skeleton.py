@@ -1,20 +1,16 @@
 #!/usr/bin/env python3
-"""The skeleton in Xombie's boot screen (and in Rise).
+"""The skeleton of the Mr. Bones mod.
 
     python3 src/make_skeleton.py
 
-Writes overlay/usr/share/xombie/boot/hand.txt + hand.col: bony hands come out of the grave, then the skull, then
-the whole skeleton climbs out, stands there, waves, and sinks back into the hole. (The files are still called
-"hand" because that is what the boot, Rise and boot mods look for.)
-
-Line 1 is "FRAMES <n> RISE <r> LOOP": the first r frames are the way up (Rise shows those along with its
-progress), and the boot plays all n round and round. Color x is an empty black cell around the bones.
+Bony hands come out of the grave, then the skull, then the whole skeleton climbs out, waves and sinks back into
+the hole. It is written to mods/mr-bones/boot as the moving layer (sky.txt + sky.col), which Xombie OS 3.5 and
+later can play. Xombie's own boot screens keep the zombie hand. Color x is an empty black cell around the bones.
 """
 import os
 import random
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = f"{ROOT}/overlay/usr/share/xombie/boot"
 W, H = 60, 36
 C = 17                # the grave's middle column
 GROUND = 24           # below this row the skeleton is under the earth
@@ -204,16 +200,8 @@ def build():
 
 
 if __name__ == "__main__":
-    fr, r = build()
-    for name, pick in (("hand.txt", "t"), ("hand.col", "c")):
-        with open(f"{OUT}/{name}", "w") as out:
-            out.write(f"FRAMES {len(fr)} RISE {r} LOOP\n")
-            for one in fr:
-                out.write("".join("".join(row) + "\n" for row in getattr(one, pick)))
-    print(f"{len(fr)} frames, {r} on the way up")
-    # The Mr. Bones mod: the same skeleton in the moving layer, which Xombie OS 3.5 to 3.7 can play too
-    # (their "hand" can't loop and stops at 40 frames). Its own hand is one empty frame.
     from make_boot_themes import Scene
+    fr = build()[0]
     sc = Scene("mr-bones", 90, 3)
     sc.stone("HERE LIES", "MR. BONES", "BACK IN 5 MINUTES")
     sc.title(lambda r, q: "wwsss"[r - 30], "> be right back...")
@@ -221,6 +209,6 @@ if __name__ == "__main__":
         sc.fa[i], sc.fc[i] = one.t, one.c
     out = f"{ROOT}/mods/mr-bones/boot"
     sc.save(out)
-    for name in ("hand.txt", "hand.col"):
+    for name in ("hand.txt", "hand.col"):                        # no zombie hand in this one: a single empty frame
         with open(f"{out}/{name}", "w") as f:
             f.write("FRAMES 1 RISE 1\n" + (" " * W + "\n") * H)

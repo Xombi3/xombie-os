@@ -139,9 +139,9 @@ static void draw_screen(struct fbout *o, const uint16_t *src)
 
 /* ---------------- ASCII boot animation ----------------
  * Act 1: scrambled glyphs type out the graveyard (art.txt / art.col).
- * Act 2: a skeleton climbs out of the grave, waves and sinks back into the hole, over and over
- *        (hand.txt / hand.col frames marked LOOP). Some boot mods bring a hand instead: it claws up
- *        and stays; every newly uncovered piece flickers as scrambled glyphs before it settles.
+ * Act 2: a zombie hand claws up out of the grave (hand.txt / hand.col frames); every newly
+ *        uncovered piece of hand flickers as scrambled glyphs for a moment before it settles.
+ *        Frames marked LOOP (boot mods can bring them) play round and round instead.
  * All along from act 2: the moving layer (sky.txt / sky.col) loops behind the hand, if the scene has one.
  * Act 3: hold: the fingers twitch, the dead glitch, a cursor blinks under the title. */
 #define BC 60
