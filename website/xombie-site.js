@@ -249,11 +249,12 @@
   var after = document.getElementById("screens");
   if (!after || document.getElementById("gallery")) return;
   // Fixed to the commit that has the pictures, so they never lag. Change it when pictures change.
-  var BASE = "https://cdn.jsdelivr.net/gh/Xombi3/xombie-os@a8f2250607/docs/screenshots/";
+  var BASE = "https://cdn.jsdelivr.net/gh/Xombi3/xombie-os@82df5cfbed/docs/screenshots/";
   var PS = "'Press Start 2P', monospace";
   var GROUPS = [
     [null, null, [
       ["hub.png", "The Hub", "Every app is a tile. Press M to move them around."],
+      ["summon.png", "Summon", "New in 4.0. Press Space, type a few letters, press Enter."],
       ["quick-panel.png", "Quick panel", "Tap the Call key twice, anywhere, even inside an app."],
       ["mod-gallery.png", "Mod gallery", "Free mods, installed right on the device."],
       ["power-update.png", "Update, then sleep", "Installs a waiting update and shuts down. Walk away."],
