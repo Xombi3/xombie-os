@@ -249,7 +249,7 @@
   var after = document.getElementById("screens");
   if (!after || document.getElementById("gallery")) return;
   // Fixed to the commit that has the pictures, so they never lag. Change it when pictures change.
-  var BASE = "https://cdn.jsdelivr.net/gh/Xombi3/xombie-os@8233c27a06/docs/screenshots/";
+  var BASE = "https://cdn.jsdelivr.net/gh/Xombi3/xombie-os@a8f2250607/docs/screenshots/";
   var PS = "'Press Start 2P', monospace";
   var GROUPS = [
     [null, null, [
@@ -267,9 +267,10 @@
       ["theme-candles.webp", "Candlelight Vigil", "Candles that flicker."],
       ["hub-moonlight.png", "Moonlight", "Cold blue, with your own apps pinned."],
       ["hub-blood-moon.png", "Blood Moon mod", "From the gallery. Comes with a fortune teller."],
-      ["hub-frostbite.png", "Frostbite mod", "From the gallery. Snow falls on your tiles."]
+      ["hub-frostbite.png", "Frostbite mod", "From the gallery. Snow falls on your tiles."],
+      ["mod-mr-bones.webp", "Mr. Bones mod", "From the gallery. A boot screen with a skeleton who waves, then goes back in his hole."]
     ]],
-    ["EVERY THEME RISES", "A skeleton climbs out, waves and goes back in the hole. Each theme has its own graveyard. Read the gravestones.", [
+    ["EVERY THEME RISES", "Each theme has its own boot screen. Read the gravestones.", [
       ["boot-teal.webp", "Teal Crypt", "The original graveyard."],
       ["boot-newyear.webp", "New Year", "2026 gets a gravestone."],
       ["boot-christmas.webp", "Christmas Lights", "Snow, presents and a hat on the stone."],
