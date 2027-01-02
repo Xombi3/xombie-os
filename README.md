@@ -10,7 +10,7 @@
 | | | |
 |---|---|---|
 | ![The Hub](docs/screenshots/hub.png) | ![The quick panel](docs/screenshots/quick-panel.png) | ![Summon](docs/screenshots/summon.png) |
-| The Hub: every app is a tile | The quick panel, anywhere | The mod gallery |
+| The Hub: every app is a tile | The quick panel, anywhere | Summon: type "wi", get Wi-Fi |
 | ![Christmas Lights theme](docs/screenshots/theme-christmas.webp) | ![Witching Hour theme](docs/screenshots/theme-witching.webp) | ![Candlelight Vigil theme](docs/screenshots/theme-candles.webp) |
 | Theme: Christmas Lights | Theme: Witching Hour | Theme: Candlelight Vigil |
 | ![Christmas boot screen](docs/screenshots/boot-christmas.webp) | ![Witching Hour boot screen](docs/screenshots/boot-witching.webp) | ![Candlelight boot screen](docs/screenshots/boot-candles.webp) |
