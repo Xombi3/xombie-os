@@ -39,8 +39,10 @@ THEMES = [("teal", "Teal Crypt"), ("moonlight", "Moonlight"), ("dusk", "Dusk"), 
 SIZES = [("1", "Small"), ("1.25", "Normal"), ("1.5", "Large"), ("2", "Huge")]
 COLS = 3
 HINT = "WASD move  ·  Call/Enter open  ·  Back = back"
-HINT_HOME = "WASD move  ·  Call/Enter open  ·  M = move tile"
+HINT_HOME = "WASD  ·  Enter open  ·  Space = Summon  ·  M move"
 HINT_MOVING = "MOVING: WASD to carry it  ·  Enter = drop  ·  Back = put it back"
+SUMMON_FILE = os.path.expanduser("~/.config/xombie/summon.json")      # what you summoned, for the empty box
+HINT_SUMMON = "Enter = open  ·  Trackpad = pick another  ·  Back = close"
 RISE_FILE = os.path.expanduser("~/.cache/xombie/update-ready")      # the version found by the last check
 ORDER_FILE = os.path.expanduser("~/.config/xombie/tile-order")
 ACCENTS = {"teal": "#9eff59", "moonlight": "#8fd3ff", "dusk": "#ff9d5c", "christmas": "#ffd24a",
@@ -55,6 +57,7 @@ button.tile { background-color: alpha(#6b1616, 0.6); border: 2px solid alpha(#a8
 button.tile:focus { background-color: alpha(#b3211f, 0.95); }
 row:selected { background-color: alpha(#a11d1d, 0.9); }
 .tourkeys { background-color: alpha(#5a1414, 0.8); }
+entry { background-color: #3a1210; }
 """, "witching": """
 button.tile { background-color: alpha(#38206b, 0.6); border: 2px solid alpha(#7550b8, 0.7); }
 button.tile:focus { background-color: alpha(#6a35b0, 0.95); }
@@ -62,6 +65,7 @@ row:selected { background-color: alpha(#5b2da0, 0.9); }
 .clock, .statusline { color: #d9c8f2; }
 .pagetitle, .dim, button.tile label.sub, .tourcount { color: #b7a2dc; }
 .tourkeys { background-color: alpha(#2b1554, 0.8); }
+entry { background-color: #2b1554; }
 """, "candles": """
 button.tile { background-color: alpha(#4b1c12, 0.6); border: 2px solid alpha(#96512a, 0.7); }
 button.tile:focus { background-color: alpha(#94401a, 0.95); }
@@ -69,6 +73,7 @@ row:selected { background-color: alpha(#7f3618, 0.9); }
 .clock, .statusline { color: #ecd2b4; }
 .pagetitle, .dim, button.tile label.sub, .tourcount { color: #cfab88; }
 .tourkeys { background-color: alpha(#451a10, 0.8); }
+entry { background-color: #451a10; }
 """, "newyear": """
 button.tile { background-color: alpha(#1d2660, 0.6); border: 2px solid alpha(#4d5bb0, 0.7); }
 button.tile:focus { background-color: alpha(#3446b4, 0.95); }
@@ -76,6 +81,7 @@ row:selected { background-color: alpha(#2f3f9f, 0.9); }
 .clock, .statusline { color: #e6e2cf; }
 .pagetitle, .dim, button.tile label.sub, .tourcount { color: #b3b9dc; }
 .tourkeys { background-color: alpha(#161d4d, 0.8); }
+entry { background-color: #161d4d; }
 """}
 # The moving strip under the header that a theme can bring. Mods can name one too ("decor").
 THEME_DECOR = {"christmas": "lights", "witching": "bats", "candles": "candles", "newyear": "fireworks"}
@@ -282,6 +288,10 @@ TOUR = [
      "Call key, two quick taps",
      "It works anywhere, even inside an app: volume, brightness, Wi-Fi, Bluetooth and a screenshot "
      "button. Tap twice again to jump back to the Hub."),
+    ("Summon anything",
+     "Space   then type   then Enter",
+     "On the Hub, Space opens Summon. Type a few letters of an app, a setting or a file and press Enter: "
+     "wifi, bright, or the start of a file's name."),
     ("Make it yours",
      "M   then  W A S D   then  Enter",
      "On the Hub, M picks up a tile, W A S D carries it and Enter drops it. Colors are in "
@@ -297,6 +307,115 @@ TOUR = [
 ]
 HDMI_FILE = os.path.expanduser("~/.config/xombie/hdmi")
 HDMI_MODES = [("720p", "720p"), ("1080p", "1080p (slower)"), ("auto", "TV's choice")]
+
+
+# ------------------------------------------------------------ Summon ---
+# Space on the Hub: type a few letters, Enter opens the best match among apps, settings and files.
+# Other words for a setting, so "internet" finds Wi-Fi. (tile name: words)
+SUMMON_WORDS = {
+    "Wi-Fi": "internet network wireless online", "Bluetooth": "headphones speaker pair",
+    "Sound": "volume audio mute headphones", "Display": "screen brightness bright dim hdmi tv dock mode sleep",
+    "Rise": "update upgrade version new xombie", "Storage": "space disk card memory clean full trash bin",
+    "Theme": "color colour look wallpaper", "Text size": "font bigger smaller scale zoom letters",
+    "Mods": "themes tiles plugins import", "Xombie Link": "phone pc browser share backup pin remote",
+    "IR Remote": "infrared tv remote blaster", "BLE Scanner": "bluetooth nearby gadgets",
+    "Date & time": "clock hour timezone", "Password": "login pin security change", "About": "version battery info model",
+    "Advanced": "ssh desktop more", "Power": "off reboot turn", "Files": "documents folders pictures downloads",
+    "Browser": "web internet search google", "Terminal": "command shell console bash", "Ghost": "ghost analyzer wifi signal",
+    "Zombie": "pet feed", "Store": "download install apps games get", "My Apps": "installed",
+}
+# Settings that live inside a page: (what to call it, page, the row to land on, other words)
+SUMMON_DEEP = [
+    ("Mod gallery", "modstore", "", "download themes mods get"), ("What's new", "news", "", "news changes release notes"),
+    ("Time zone", "zones", "", "clock hour city"), ("Pair a Bluetooth device", "btscan", "", "headphones add connect new"),
+    ("Remote login (SSH)", "advanced", "Remote login", "ssh server login"),
+    ("Low-battery safe shutdown", "advanced", "Low-battery", "battery guard"),
+    ("Classic desktop", "advanced", "Classic desktop", "raspberry pi desktop"),
+    ("Take the tour", "advanced", "Take the tour", "help keys tutorial how"),
+    ("First-time setup", "advanced", "First-time setup", "welcome start"),
+    ("Reset Hub tile order", "advanced", "Reset Hub", "tiles sort"),
+    ("All apps", "advanced", "All apps", "programs every"),
+]
+SUMMON_SKIP = {"node_modules", "__pycache__", "venv", "site-packages", "lost+found"}
+
+
+def plain(text):
+    """Letters and digits only, lower case: 'Wi-Fi' and 'wifi' are the same thing."""
+    return "".join(c for c in text.lower() if c.isalnum())
+
+
+def name_parts(name):
+    """The name without its punctuation, and its separate words."""
+    return plain(name), [plain(w) for w in re.split(r"[^\w]+|_", name) if w]
+
+
+def summon_score(query, name, words="", kind="", split=None):
+    """How well a name fits what was typed: 0 = not at all. Every typed word has to fit somewhere."""
+    q = plain(query)
+    if not q:
+        return 0
+    n, parts = split or name_parts(name)
+    if kind == "file" and q not in n and " " not in query.strip():
+        return 0                                          # thousands of these: out quickly
+    if n == q:
+        best = 100
+    elif n.startswith(q):
+        best = 90
+    elif any(w.startswith(q) for w in parts):
+        best = 75
+    elif kind != "file" and len(q) > 1 and "".join(w[0] for w in parts if w).startswith(q):
+        best = 62                                         # initials: mg = Mod gallery
+    elif len(q) > 1 and q in n:
+        best = 55
+    elif len(q) > 1 and any(plain(w).startswith(q) for w in words.split()):
+        best = 50
+    else:
+        typed = [plain(w) for w in query.split() if plain(w)]
+        extra = [plain(w) for w in words.split()]
+        if len(typed) > 1 and all(any(w.startswith(t) for w in parts + extra) or len(t) > 1 and t in n for t in typed):
+            in_name = all(any(w.startswith(t) for w in parts) for t in typed)
+            best = 72 if in_name else 58                  # "pair blue", "theme witch"
+        elif kind != "file" and len(q) > 2 and close_to(q, [n] + parts):
+            best = 30                                     # one slip of the thumb: "blutooth"
+        else:
+            return 0
+    return best - min(8, len(n) // 6) - (20 if kind == "file" else 6 if kind == "program" else 0)
+
+
+def close_to(q, names):
+    """True if q is a name (or the start of one) with a single letter wrong, missing, extra or swapped."""
+    def near(a, b):
+        if abs(len(a) - len(b)) > 1:
+            return False
+        i = 0
+        while i < min(len(a), len(b)) and a[i] == b[i]:
+            i += 1
+        x, y = a[i:], b[i:]
+        return x[1:] == y[1:] or x[1:] == y or x == y[1:] or (x[:2] == y[:2][::-1] and x[2:] == y[2:])
+    return any(near(q, n[:len(q) + d]) for n in names if n[:1] == q[:1] for d in (-1, 0, 1))
+
+
+def summon_files(limit=6000, depth=6):
+    """[(name, path, is_folder)] of what is in the home folder, nearest first. Hidden things are left out."""
+    home, found, level = os.path.expanduser("~"), [], [os.path.expanduser("~")]
+    for _ in range(depth):
+        below = []
+        for folder in level:
+            try:
+                with os.scandir(folder) as it:
+                    for e in it:
+                        if e.name.startswith(".") or e.name in SUMMON_SKIP:
+                            continue
+                        is_dir = e.is_dir(follow_symlinks=False)
+                        found.append((e.name, e.path, is_dir))
+                        if is_dir:
+                            below.append(e.path)
+                        if len(found) >= limit:
+                            return found
+            except OSError:
+                continue
+        level = below
+    return found
 
 
 def hdmi_conf():
@@ -748,6 +867,7 @@ class Hub(Gtk.ApplicationWindow):
         self.opt_page = None
         self.stack.add_named(self.build_wifipw(), "wifipw")
         self.stack.add_named(self.build_tour(), "tour")
+        self.stack.add_named(self.build_summon(), "summon")
 
         self.connect("key-press-event", self.on_key)
         self.connect("delete-event", self.on_close)
@@ -781,7 +901,8 @@ class Hub(Gtk.ApplicationWindow):
             ("Settings", "Everything", "settings", lambda: self.goto("settings")),
             ("Power", "Shut down", "updates", lambda: self.goto("power")),
         ]
-        return self.ordered(base + pinned + rest)
+        self.home_now = self.ordered(base + pinned + rest)         # Summon reads these
+        return self.home_now
 
     def power_tiles(self):
         tiles = [("Shut down", "Safe off", "updates", lambda: self.power("poweroff")),
@@ -1011,7 +1132,7 @@ class Hub(Gtk.ApplicationWindow):
             row.grab_focus()
 
     def page_hint(self, name):
-        return HINT_HOME if name == "home" else HINT_TOUR if name == "tour" else HINT
+        return {"home": HINT_HOME, "tour": HINT_TOUR, "summon": HINT_SUMMON}.get(name, HINT)
 
     def goto(self, name):
         self.stack.set_visible_child_name(name)
@@ -1177,16 +1298,17 @@ class Hub(Gtk.ApplicationWindow):
             threading.Thread(target=work, daemon=True).start()
             return
         rows, note = getattr(self, f"opts_{page}")()
-        self.fill_opts(page, rows, note)
         self.list_titles["opts"].set_text(title)
         self.goto("opts")
+        self.fill_opts(page, rows, note)                   # last: it decides which row is lit
 
     def fill_opts(self, page, rows, note=""):
         if self.opt_page != page:
             return False
         self.set_rows("opts", [(t, v, a) for t, v, a in rows])
         self.lists["opts"][1].set_text(note)
-        self.focus_list("opts")
+        want, self.opt_want = getattr(self, "opt_want", ""), ""       # Summon asked for one row of this page
+        self.focus_list("opts", next((i for i, x in enumerate(rows) if want and x[0].startswith(want)), 0))
         return False
 
     def opt_activate(self, action):
@@ -1935,6 +2057,209 @@ class Hub(Gtk.ApplicationWindow):
              "Remote login lets other computers on your Wi-Fi log in with your password. "
              "Rise keeps Xombie itself up to date; Update everything else also updates the Debian system underneath (slow).")
 
+    # --------------------------------------------------------- Summon ----
+    def build_summon(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.pack_start(label("Summon", "pagetitle"), False, False, 0)
+        self.sum_entry = Gtk.Entry()
+        self.sum_entry.set_placeholder_text("An app, a setting or a file")
+        self.sum_entry.set_max_length(60)
+        box.pack_start(self.sum_entry, False, False, 0)
+        self.sum_note = label("", "dim", wrap=True)
+        box.pack_start(self.sum_note, False, False, 0)
+        self.sum_list = Gtk.ListBox()
+        self.sum_list.set_can_focus(False)                       # typing always goes to the box above
+        self.sum_list.connect("row-activated", lambda _l, row: self.summon_open(row.item))
+        box.pack_start(self.scroller(self.sum_list, self.sum_list), True, True, 0)
+        self.sum_entry.connect("changed", lambda *_: self.summon_show())
+        self.sum_entry.connect("activate", lambda *_: self.summon_enter())
+        self.sum_items, self.sum_files, self.sum_files_at, self.sum_from = [], [], 0, "home"
+        self.sum_programs, self.sum_icons = [], {}
+        return box
+
+    def summon(self):
+        """Space on the Hub."""
+        page = self.stack.get_visible_child_name()
+        self.sum_from = page if page in self.grids else "home"
+        self.sum_items = self.summon_index()
+        self.sum_entry.set_text("")
+        self.summon_show()
+        self.goto("summon")
+        self.sum_entry.grab_focus()
+        if time.time() - self.sum_files_at > 30:                 # look for programs and files again, off the UI thread
+            self.sum_files_at = time.time()
+
+            def work():
+                programs = [a for a in Gio.AppInfo.get_all() if a.should_show() and a.get_display_name()]
+                found = summon_files()
+                files = [{"name": n, "kind": "file", "path": p, "icon": "files", "words": "",
+                          "right": "folder" if d else os.path.basename(os.path.dirname(p)) or "file",
+                          "key": "file:" + p, "split": name_parts(n)} for n, p, d in found]
+
+                def done():
+                    self.sum_files, self.sum_programs = files, programs
+                    if self.stack.get_visible_child_name() == "summon":
+                        self.sum_items = self.summon_index()
+                        row = self.sum_list.get_selected_row()
+                        self.summon_show(row.item["key"] if row and row.get_index() else "")
+                    return False
+                GLib.idle_add(done)
+            threading.Thread(target=work, daemon=True).start()
+
+    def summon_index(self):
+        """Everything but the files: Hub tiles, settings, what is inside settings pages, themes, apps."""
+        items, seen = [], set()
+
+        def add(name, kind, right, icon, action, words=""):
+            if plain(name) and plain(name) not in seen:
+                seen.add(plain(name))
+                items.append({"name": name, "kind": kind, "right": right, "icon": icon, "action": action,
+                              "words": words, "key": kind + ":" + name, "split": name_parts(name)})
+        for name, _sub, icon, action in getattr(self, "home_now", None) or self.home_tiles():
+            setting = name in ("Wi-Fi", "Settings", "Power")
+            add(name, "setting" if setting else "app", "setting" if setting else "app", icon, action,
+                SUMMON_WORDS.get(name, ""))
+        for app in cardputer_apps():
+            add(app[0], "app", "app", app_icon(app[1]) or "graveyard", lambda a=app: self.run_app(a))
+        for b in self.grids["settings"]:
+            name = b.name_label.get_text()
+            if name != "Back":
+                add(name, "setting", "setting", {"Wi-Fi": "wifi"}.get(name, "settings"), b.clicked,
+                    SUMMON_WORDS.get(name, ""))
+        for name, words in (("Shut down", "off poweroff turn"), ("Restart", "reboot again")):
+            add(name, "setting", "power", "updates", lambda n=name: self.summon_power(n), words)
+        for name, page, row, words in SUMMON_DEEP:
+            add(name, "setting", "setting", "settings", lambda p=page, w=row: self.summon_page(p, w), words)
+        for key, name in THEMES:
+            add(name, "setting", "theme", "graveyard", lambda k=key: self.flash(self.set_theme(k)), "theme color colour")
+        for a in self.sum_programs:
+            add(a.get_display_name(), "program", "program", "hub", lambda a=a: self.launch_info(a))
+        return items
+
+    def summon_page(self, page, row=""):
+        """Open a settings page with one of its rows lit. It only points at it: nothing is switched."""
+        self.opt_want = row
+        self.show_opts(page)
+
+    def summon_power(self, name):
+        """Lights the tile on the Power page; switching off still takes one more Enter."""
+        self.goto("power")
+        next((b for b in self.grids["power"] if b.name_label.get_text() == name), self.grids["power"][0]).grab_focus()
+
+    def summon_used(self):
+        try:
+            d = json.loads(read(SUMMON_FILE, "") or "{}")
+            return d if isinstance(d, dict) else {}
+        except ValueError:
+            return {}
+
+    def summon_find(self, query, limit=12):
+        used, everything = self.summon_used(), self.sum_items + self.sum_files
+        if not plain(query):
+            last = sorted((k for k in used if isinstance(used[k], list)), key=lambda k: -used[k][1])
+            by_key = {i["key"]: i for i in everything}
+            return [by_key[k] for k in last if k in by_key][:6]
+        hits = []
+        for i in everything:
+            sc = summon_score(query, i["name"], i["words"], i["kind"], i.get("split"))
+            if sc:
+                u = used.get(i["key"])
+                hits.append((-(sc + (min(6, 2 * u[0]) if isinstance(u, list) else 0)), len(i["name"]), i["name"].lower(), i))
+        hits.sort(key=lambda h: h[:3])
+        return [h[3] for h in hits[:limit]]
+
+    def summon_icon(self, icon):
+        if icon not in self.sum_icons:
+            path = icon if os.path.isabs(icon) else f"{ICONS}/{icon}.png"
+            px = 24 * self.get_scale_factor()
+            try:
+                self.sum_icons[icon] = Gdk.cairo_surface_create_from_pixbuf(
+                    GdkPixbuf.Pixbuf.new_from_file_at_size(path, px, px), self.get_scale_factor(), None)
+            except GLib.Error:
+                self.sum_icons[icon] = None
+        return Gtk.Image.new_from_surface(self.sum_icons[icon])
+
+    def summon_show(self, keep=""):
+        """Fill the list for what is typed. keep: the key of a result to leave selected."""
+        query = self.sum_entry.get_text()
+        found = self.summon_find(query)
+        for row in self.sum_list.get_children():
+            self.sum_list.remove(row)
+        for i in found:
+            row = Gtk.ListBoxRow()
+            row.item = i
+            row.set_can_focus(False)
+            h = Gtk.Box(spacing=8)
+            h.pack_start(self.summon_icon(i["icon"]), False, False, 0)
+            name, right = label(i["name"], "name"), label(i["right"], "dim")
+            name.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+            right.set_ellipsize(Pango.EllipsizeMode.END)
+            right.set_max_width_chars(16)
+            h.pack_start(name, True, True, 0)
+            h.pack_end(right, False, False, 0)
+            row.add(h)
+            self.sum_list.add(row)
+        self.sum_list.show_all()
+        if found:
+            at = next((n for n, i in enumerate(found) if i["key"] == keep), 0)
+            self.sum_list.select_row(self.sum_list.get_row_at_index(at))
+        self.sum_note.set_text("Nothing by that name rests here." if plain(query) and not found else
+                               "" if plain(query) else "Last summoned" if found else
+                               "Try  wifi   bright   theme   or the start of a file's name")
+
+    def summon_step(self, d):
+        row = self.sum_list.get_selected_row()
+        nxt = self.sum_list.get_row_at_index((row.get_index() if row else -1) + d)
+        if nxt:
+            self.sum_list.select_row(nxt)
+            a, adj = nxt.get_allocation(), self.sum_list.get_focus_vadjustment()
+            adj.clamp_page(a.y, a.y + a.height)
+
+    def summon_enter(self):
+        row = self.sum_list.get_selected_row()
+        if row:
+            self.summon_open(row.item)
+
+    def summon_open(self, item):
+        used = self.summon_used()
+        n = used.get(item["key"])
+        used[item["key"]] = [(n[0] if isinstance(n, list) else 0) + 1, int(time.time())]
+        for k in sorted(used, key=lambda k: used[k][1] if isinstance(used[k], list) else 0)[:-40]:
+            del used[k]                                          # remember the last 40
+        try:
+            os.makedirs(os.path.dirname(SUMMON_FILE), exist_ok=True)
+            with open(SUMMON_FILE + ".new", "w") as f:
+                json.dump(used, f)
+            os.replace(SUMMON_FILE + ".new", SUMMON_FILE)
+        except OSError as e:
+            log("summon: could not remember that", repr(e))
+        log("summon:", item["kind"], "" if item["kind"] == "file" else item["name"])
+        self.goto(self.sum_from)
+        try:
+            self.summon_file(item["path"]) if item["kind"] == "file" else item["action"]()
+        except Exception as e:                                   # noqa: BLE001
+            log("summon failed:", repr(e))
+            self.flash("That didn't work.")
+
+    def summon_file(self, path):
+        """A folder opens in Files. A file opens in its program, or, if it has none, its folder opens."""
+        name = os.path.basename(path)
+        if not os.path.exists(path):
+            self.sum_files_at = 0
+            self.flash(f"{name} is gone")
+            return
+        if not os.path.isdir(path):
+            kind = Gio.File.new_for_path(path).query_info("standard::content-type", 0, None).get_content_type()
+            app = Gio.AppInfo.get_default_for_type(kind, False) if kind else None
+            if app:
+                app.launch([Gio.File.new_for_path(path)], None)
+                self.flash(f"Opening {name}...")
+                return
+            self.launch_cmd(["pcmanfm", os.path.dirname(path)], "Files")
+            self.flash(f"No program for {name}: here is its folder", 6)
+            return
+        self.launch_cmd(["pcmanfm", path], "Files")
+
     # ---------------------------------------------------------- clock ----
     def tick_clock(self):
         now = time.localtime()
@@ -2320,6 +2645,16 @@ class Hub(Gtk.ApplicationWindow):
             elif key in (Gdk.KEY_Escape, Gdk.KEY_BackSpace) or c == "q":
                 self.tour_end(True)
             return True
+        if page == "summon":                                 # every letter is for the box; the trackpad picks
+            if key in (Gdk.KEY_Down, Gdk.KEY_Tab) or key in (Gdk.KEY_Up, Gdk.KEY_ISO_Left_Tab):
+                self.summon_step(1 if key in (Gdk.KEY_Down, Gdk.KEY_Tab) else -1)
+                return True
+            if key == Gdk.KEY_Escape or (key == Gdk.KEY_BackSpace and not self.sum_entry.get_text()):
+                self.goto(self.sum_from)
+                return True
+            if self.get_focus() is not self.sum_entry:
+                self.sum_entry.grab_focus_without_selecting()
+            return False
         focus = self.get_focus()
         if isinstance(focus, Gtk.Entry):
             if key == Gdk.KEY_Escape or (key == Gdk.KEY_Down and page in self.lists):
@@ -2338,6 +2673,9 @@ class Hub(Gtk.ApplicationWindow):
         step = moves.get(ch) or arrows.get(key)
         if step:
             self.move(*step)
+            return True
+        if ch in (" ", "f") and page in self.grids:
+            self.summon()
             return True
         if ch in ("e", " ") and focus is not None:
             focus.activate()

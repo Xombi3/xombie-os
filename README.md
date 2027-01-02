@@ -20,6 +20,8 @@
 
 - **The Hub.** A full-screen launcher built for the 4" screen. Move with W A S D or the trackpad,
   open with Enter. Press **M** to pick a tile up and rearrange your Hub.
+- **Summon.** Press **Space** on the Hub, type a few letters, press Enter. It finds apps, settings and
+  your files, so `wifi` goes straight to Wi-Fi and `bright` to the screen brightness.
 - **Quick panel.** Tap the **Call key** (the phone key, far left of the row beside the trackpad)
   twice, anywhere, even inside an app: volume, brightness, Wi-Fi, Bluetooth and a screenshot button.
 - **An app Store.** The M5Stack CardputerZero App Store runs on the HackberryPi, and anything you
@@ -66,6 +68,7 @@ Login: `xombie` / `xombie`. Change it in **Hub > Settings > Password**.
 | Enter, or one tap of the Call key | open, OK |
 | Call key, two quick taps | quick panel; twice more goes back to the Hub |
 | M (on the Hub) | pick up a tile, move it with W A S D, drop it with Enter |
+| Space (on the Hub) | Summon: type to find an app, a setting or a file, Enter opens it |
 | U (in the Store) | update the highlighted app |
 | Back, three taps (or hold) | leave any app, back to the Hub |
 | Quick panel > App keys | for apps that need W A S D as letters: switch to letters, then the trackpad moves and holding Back goes home |

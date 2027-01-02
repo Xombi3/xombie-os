@@ -1,7 +1,7 @@
-PRETTY_NAME="Xombie OS 3.9 (Graveyard)"
+PRETTY_NAME="Xombie OS 4.0 (Graveyard)"
 NAME="Xombie OS"
-VERSION_ID="3.9"
-VERSION="3.9 (Graveyard)"
+VERSION_ID="4.0"
+VERSION="4.0 (Graveyard)"
 VERSION_CODENAME=trixie
 VARIANT="Xombie OS"
 VARIANT_ID=xombie
