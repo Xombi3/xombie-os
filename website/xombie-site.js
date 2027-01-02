@@ -249,7 +249,7 @@
   var after = document.getElementById("screens");
   if (!after || document.getElementById("gallery")) return;
   // Fixed to the commit that has the pictures, so they never lag. Change it when pictures change.
-  var BASE = "https://cdn.jsdelivr.net/gh/Xombi3/xombie-os@82df5cfbed/docs/screenshots/";
+  var BASE = "https://cdn.jsdelivr.net/gh/Xombi3/xombie-os@b0335d34e5/docs/screenshots/";
   var PS = "'Press Start 2P', monospace";
   var GROUPS = [
     [null, null, [
