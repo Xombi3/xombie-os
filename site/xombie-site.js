@@ -244,78 +244,77 @@
   }).catch(function () { if (cached && cached.d) render(cached.d); });
 })();
 
-/* ---- Gallery: Xombie's own screens (files in docs/screenshots; .webp ones move) ---- */
+/* ---- Try it: a Hub you can press (website/demo), with the boot animations ---- */
 (function () {
   var after = document.getElementById("screens");
-  if (!after || document.getElementById("gallery")) return;
+  if (!after || document.getElementById("try")) return;
+  var ASSETS = window.XOMBIE_DEMO_ASSETS || "https://xombi3.github.io/xombie-os/site/demo/";
   // Fixed to the commit that has the pictures, so they never lag. Change it when pictures change.
-  var BASE = "https://cdn.jsdelivr.net/gh/Xombi3/xombie-os@b0335d34e5/docs/screenshots/";
-  var PS = "'Press Start 2P', monospace";
-  var GROUPS = [
-    [null, null, [
-      ["hub.png", "The Hub", "Every app is a tile. Press M to move them around."],
-      ["summon.png", "Summon", "New in 4.0. Press Space, type a few letters, press Enter."],
-      ["quick-panel.png", "Quick panel", "Tap the Call key twice, anywhere, even inside an app."],
-      ["mod-gallery.png", "Mod gallery", "Free mods, installed right on the device."],
-      ["power-update.png", "Update, then sleep", "Installs a waiting update and shuts down. Walk away."],
-      ["ghost-analyzer.png", "Ghost Analyzer", "Something is here. Probably your router."],
-      ["zombie.png", "Zombie", "An ASCII graveyard pet. Feed it."]
-    ]],
-    ["PICK YOUR GRAVEYARD", "Themes and mods recolor the whole Hub. Some of them move.", [
-      ["theme-newyear.webp", "New Year", "Fireworks over your tiles. New in 3.7."],
-      ["theme-christmas.webp", "Christmas Lights", "A string of bulbs that change color."],
-      ["theme-witching.webp", "Witching Hour", "Bats crossing the moon."],
-      ["theme-candles.webp", "Candlelight Vigil", "Candles that flicker."],
-      ["hub-moonlight.png", "Moonlight", "Cold blue, with your own apps pinned."],
-      ["hub-blood-moon.png", "Blood Moon mod", "From the gallery. Comes with a fortune teller."],
-      ["hub-frostbite.png", "Frostbite mod", "From the gallery. Snow falls on your tiles."],
-      ["mod-mr-bones.webp", "Mr. Bones mod", "From the gallery. A boot screen with a skeleton who waves, then goes back in his hole."]
-    ]],
-    ["EVERY THEME RISES", "Each theme has its own boot screen. Read the gravestones.", [
-      ["boot-teal.webp", "Teal Crypt", "The original graveyard."],
-      ["boot-newyear.webp", "New Year", "2026 gets a gravestone."],
-      ["boot-christmas.webp", "Christmas Lights", "Snow, presents and a hat on the stone."],
-      ["boot-witching.webp", "Witching Hour", "Something is bubbling."],
-      ["boot-candles.webp", "Candlelight Vigil", "Someone lit a candle for you."],
-      ["boot-moonlight.webp", "Moonlight", "The owl is watching."],
-      ["boot-dusk.webp", "Dusk", "The crows are going home."]
-    ]]
-  ];
-  var still = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var CLIPS = "https://cdn.jsdelivr.net/gh/Xombi3/xombie-os@728fcc556e/docs/screenshots/";
+  var PS = "'Press Start 2P', monospace", GREEN = "#8cff5a";
   function el(tag, css, text) {
     var e = document.createElement(tag);
     if (css) e.style.cssText = css;
     if (text != null) e.textContent = text;
     return e;
   }
-  var sec = el("section", "max-width: 1200px; margin: 0 auto; padding: 0 32px 88px; display: flex; flex-direction: column; gap: 32px");
-  sec.id = "gallery";
-  sec.appendChild(el("h2", "margin: 0; font-family: " + PS + "; font-size: clamp(20px, 3.4vw, 32px); line-height: 1.4; color: #8cff5a; text-shadow: 4px 4px 0 #5b2a86", "SEEN ON THE SCREEN"));
-  sec.appendChild(el("p", "margin: 0; font-size: 26px; color: #e9e4f5; max-width: 720px", "These are Xombie OS's own screens. Some were captured on a HackberryPi Zero, the newer ones by running the same code on a PC."));
-  GROUPS.forEach(function (g) {
-    if (g[0]) {
-      var head = el("div", "display: flex; flex-direction: column; gap: 12px; margin-top: 24px");
-      head.appendChild(el("h3", "margin: 0; font-family: " + PS + "; font-weight: normal; font-size: clamp(14px, 2.2vw, 20px); line-height: 1.5; color: #ffd24a", g[0]));
-      head.appendChild(el("p", "margin: 0; font-size: 24px; line-height: 1.25; color: #e9e4f5", g[1]));
-      sec.appendChild(head);
-    }
-    // three across on a computer, two on a phone
-    var grid = el("div", "display: grid; grid-template-columns: repeat(auto-fill, minmax(min(calc(50% - 14px), 300px), 1fr)); gap: clamp(14px, 3vw, 28px)");
-    g[2].forEach(function (s) {
-      var file = still ? s[0].replace(/\.webp$/, "-still.webp") : s[0];
-      var card = el("a", "display: flex; flex-direction: column; min-width: 0; text-decoration: none; color: #e9e4f5; background: #150f22; border: 4px solid #e9e4f5; box-shadow: 8px 8px 0 #5b2a86");
-      card.href = BASE + file; card.target = "_blank"; card.rel = "noopener"; card.className = "xbtn";
-      var img = el("img", "display: block; width: 100%; aspect-ratio: 1 / 1; object-fit: cover; background: #0d0a14; border-bottom: 4px solid #e9e4f5");
-      img.loading = "lazy"; img.alt = s[1] + (g[0] === "EVERY THEME RISES" ? " boot screen" : " screen"); img.src = BASE + file;
-      var body = el("div", "display: flex; flex-direction: column; gap: 8px; padding: clamp(10px, 2.4vw, 16px)");
-      body.appendChild(el("div", "font-family: " + PS + "; font-size: clamp(8px, 2.3vw, 12px); line-height: 1.5; color: #8cff5a", s[1].toUpperCase()));
-      body.appendChild(el("div", "font-size: clamp(18px, 4.6vw, 22px); line-height: 1.2", s[2]));
-      card.appendChild(img); card.appendChild(body);
-      grid.appendChild(card);
-    });
-    sec.appendChild(grid);
-  });
+  function button(text, css, act) {
+    var b = el("button", "font-family: " + PS + "; font-size: 12px; line-height: 1.5; padding: 12px 14px; color: #e9e4f5; background: #150f22; border: 3px solid #e9e4f5; border-radius: 0; cursor: pointer; " + (css || ""), text);
+    b.type = "button"; b.className = "xbtn"; b.onclick = act;
+    b.onmousedown = function (e) { e.preventDefault(); };          // the demo keeps the keyboard
+    return b;
+  }
+  var sec = el("section", "max-width: 1200px; margin: 0 auto; padding: 0 32px 88px; display: flex; flex-direction: column; gap: 28px");
+  sec.id = "try";
+  sec.appendChild(el("h2", "margin: 0; font-family: " + PS + "; font-size: clamp(20px, 3.4vw, 32px); line-height: 1.4; color: " + GREEN + "; text-shadow: 4px 4px 0 #5b2a86", "TRY THE HUB"));
+  sec.appendChild(el("p", "margin: 0; font-size: 26px; color: #e9e4f5; max-width: 760px", "Click the screen and use your keyboard like it's a HackberryPi, or just tap. It's a demo of the real Hub: everything you see works, and apps are saved for the real thing."));
+  var wrap = el("div", "display: flex; flex-wrap: wrap; gap: 40px; align-items: flex-start"), left = el("div", "flex: 1 1 300px; max-width: 560px; min-width: 0; display: flex; flex-direction: column; gap: 24px"),
+    right = el("div", "flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 28px"), screen = el("div", "min-height: 260px");
+  left.appendChild(screen); wrap.appendChild(left); wrap.appendChild(right); sec.appendChild(wrap);
   after.parentNode.insertBefore(sec, after.nextSibling);
+  var nav = document.querySelector("nav") || (document.querySelector('a[href="#features"]') || {}).parentNode, screens = nav && nav.querySelector('a[href="#screens"]');
+  if (screens && !nav.querySelector('a[href="#try"]')) { var link = screens.cloneNode(false); link.href = "#try"; link.textContent = "Try it"; nav.insertBefore(link, screens.nextSibling); }
+
+  function build() {
+    var demo = window.XombieDemo(screen, { assets: ASSETS, clips: CLIPS, onTheme: mark }), swatches = {};
+    screen.style.minHeight = "0";
+    function group(title) {
+      var g = el("div", "display: flex; flex-direction: column; gap: 14px"), r = el("div", "display: flex; flex-wrap: wrap; gap: 12px");
+      if (title) g.appendChild(el("h3", "margin: 0; font-family: " + PS + "; font-weight: normal; font-size: 14px; line-height: 1.5; color: #ffd24a", title));
+      g.appendChild(r); right.appendChild(g); return r;
+    }
+    function mark(id) { Object.keys(swatches).forEach(function (k) { swatches[k].style.outline = k === id ? "3px solid " + GREEN : "none"; swatches[k].setAttribute("aria-pressed", k === id); }); }
+    function see() {                                              // on a phone the buttons sit below the screen
+      var r = screen.getBoundingClientRect(); if (r.top < 0 || r.bottom > window.innerHeight) screen.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+    var keys = el("div", "display: flex; flex-wrap: wrap; gap: 12px");
+    keys.appendChild(button("BACK", "", function () { demo.press("Escape"); }));
+    keys.appendChild(button("SUMMON", "", function () { demo.press(" "); }));
+    keys.appendChild(button("QUICK PANEL", "", function () { demo.press("quick"); }));
+    left.appendChild(keys);
+    var boot = button("\u25B6 BOOT IT", "font-size: clamp(16px, 2.4vw, 22px); padding: 20px 28px; color: #0d0a14; background: " + GREEN + "; border-color: " + GREEN + "; box-shadow: 6px 6px 0 #5b2a86", function () { see(); demo.boot(); });
+    var b = group(); b.appendChild(boot); b.style.alignItems = "center";
+    b.appendChild(button("BOOT MR. BONES", "", function () { see(); demo.boot("mod-mr-bones"); }));
+    b.parentNode.appendChild(el("p", "margin: 0; font-size: 22px; line-height: 1.25; color: #e9e4f5", "Every theme has its own boot screen. Pick one below, then boot it again. Any key skips it."));
+    var t = group("PICK YOUR GRAVEYARD");
+    demo.themes.forEach(function (x) {
+      var s = button(x.name + (x.mod ? " (mod)" : ""), "font-family: VT323, monospace; font-size: 20px; line-height: 1.1; padding: 8px 12px; color: " + x.accent + "; background: " + x.bg + "; border-color: " + x.accent, function () { see(); demo.theme(x.id); });
+      swatches[x.id] = s; s.style.outlineOffset = "2px"; t.appendChild(s);
+    });
+    mark("teal");
+    var s = group("SUMMON SOMETHING");
+    ["wifi", "bright", "blutooth", "witch", "shut"].forEach(function (w) { s.appendChild(button(w, "font-family: VT323, monospace; font-size: 22px; line-height: 1.1; padding: 8px 14px", function () { see(); demo.summon(w); })); });
+    s.parentNode.appendChild(el("p", "margin: 0; font-size: 22px; line-height: 1.25; color: #e9e4f5", "Then press Enter, or tap a result."));
+    var k = group("KEYS"), list = el("div", "display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; font-size: 22px; line-height: 1.2");
+    [["W A S D", "move"], ["Enter", "open"], ["Esc", "back"], ["Space", "Summon"], ["M", "pick up a tile, W A S D to carry it, Enter to drop it"]].forEach(function (r) { list.appendChild(el("b", "font-weight: normal; color: " + GREEN, r[0])); list.appendChild(el("span", "", r[1])); });
+    k.appendChild(list);
+  }
+  function fail() {                                               // no demo? then at least a picture of it
+    var i = el("img", "display: block; width: 100%; border: 4px solid #e9e4f5; box-shadow: 10px 10px 0 #5b2a86"); i.alt = "The Xombie OS Hub"; i.src = CLIPS + "hub.png"; screen.textContent = ""; screen.appendChild(i);
+  }
+  var s = document.createElement("script"); s.src = ASSETS + "demo.js?t=" + Math.floor(Date.now() / 600000);
+  s.onload = function () { try { build(); } catch (e) { fail(); } }; s.onerror = fail;
+  document.head.appendChild(s);
 })();
 
 /* ---- Store apps on the HackberryPi: the list in docs/apps.json, tried on a real device ---- */
